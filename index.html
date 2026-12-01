@@ -8,9 +8,10 @@
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
   :root {
-    --bg: #0f1420; --card: #1a2233; --card-border: #26324a;
-    --text: #e8edf5; --muted: #8a97ad; --accent: #3b82f6;
-    --green: #22c55e; --orange: #f59e0b; --red: #ef4444;
+    --bg: #eef2ef; --card: #ffffff; --card-border: #dde5df;
+    --text: #1f2d27; --muted: #74857c; --accent: #109b64;
+    --green: #109b64; --orange: #f5a623; --red: #e05656;
+    --deep: #0e6b47;
   }
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body { background: var(--bg); color: var(--text); font-family: "Microsoft YaHei", "PingFang SC", sans-serif; min-height: 100vh; padding: 20px; }
@@ -23,30 +24,31 @@
     padding: 9px 22px; border-radius: 8px; cursor: pointer; font-size: 14px;
     background: var(--card); border: 1px solid var(--card-border); color: var(--muted); user-select: none;
   }
-  .tab.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .tab.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; box-shadow: 0 4px 10px rgba(16,155,100,.25); }
   .date-picker { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
   .date-picker label { color: var(--muted); font-size: 14px; }
   select {
     background: var(--card); color: var(--text); border: 1px solid var(--card-border);
     border-radius: 8px; padding: 8px 14px; font-size: 14px; outline: none;
+    box-shadow: 0 2px 6px rgba(15,60,40,.06);
   }
-  .section-title { font-size: 15px; color: var(--muted); margin: 22px 0 12px; font-weight: 500; }
+  .section-title { font-size: 15px; color: var(--deep); margin: 22px 0 12px; font-weight: 700; padding-left: 10px; border-left: 4px solid var(--accent); line-height: 1.3; }
   .grid4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
-  .card { background: var(--card); border: 1px solid var(--card-border); border-radius: 12px; padding: 18px 20px; }
+  .card { background: var(--card); border: 1px solid var(--card-border); border-radius: 12px; padding: 18px 20px; box-shadow: 0 2px 8px rgba(15,60,40,.06); }
   .card .label { color: var(--muted); font-size: 13px; margin-bottom: 8px; }
-  .card .value { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .card .value { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--deep); }
   .card .value small { font-size: 14px; font-weight: 400; color: var(--muted); margin-left: 4px; }
-  .progress-bar { height: 8px; background: #0b0f18; border-radius: 4px; overflow: hidden; margin-top: 10px; }
+  .progress-bar { height: 8px; background: #e5ede8; border-radius: 4px; overflow: hidden; margin-top: 10px; }
   .progress-fill { height: 100%; border-radius: 4px; transition: width .6s ease; }
   .progress-text { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-top: 6px; }
-  .chart { background: var(--card); border: 1px solid var(--card-border); border-radius: 12px; padding: 10px; margin-bottom: 14px; }
+  .chart { background: var(--card); border: 1px solid var(--card-border); border-radius: 12px; padding: 10px; margin-bottom: 14px; box-shadow: 0 2px 8px rgba(15,60,40,.06); }
   .chart > div { width: 100%; height: 320px; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
   th, td { padding: 9px 12px; text-align: right; border-bottom: 1px solid var(--card-border); }
   th:first-child, td:first-child { text-align: left; }
-  th { color: var(--muted); font-weight: 500; }
-  tr:hover td { background: #202a40; }
-  tr.total td { font-weight: 700; border-top: 2px solid #3a4a68; color: #ffd479; }
+  th { color: var(--muted); font-weight: 500; background: #f2f7f4; }
+  tr:hover td { background: #f2f9f5; }
+  tr.total td { font-weight: 700; border-top: 2px solid #bfe0d0; color: var(--deep); background: #f0faf5; }
   .loading { text-align: center; color: var(--muted); padding: 60px 0; font-size: 14px; }
   .err { color: var(--red); }
   @media (max-width: 640px) { body { padding: 12px; } .card .value { font-size: 24px; } }
@@ -206,10 +208,10 @@ function sumOf(map) {
   return s;
 }
 function progressColor(p) {
-  if (p >= 100) return "#22c55e";
-  if (p >= 70) return "#3b82f6";
-  if (p >= 40) return "#f59e0b";
-  return "#ef4444";
+  if (p >= 100) return "#109b64";
+  if (p >= 70) return "#3fbf8f";
+  if (p >= 40) return "#f5a623";
+  return "#e05656";
 }
 function todayCard(m, totals) {
   return '<div class="card"><div class="label">当日 ' + m.name + '</div>' +
@@ -268,13 +270,13 @@ function regionBarChart(elId, regionOrder, map) {
   var chart = echarts.init(el);
   chart.setOption({
     tooltip: { trigger: "axis", valueFormatter: function(v){ return Number(v).toLocaleString("zh-CN") + " 元"; } },
-    legend: { data: ["总GMV", "优选品GMV"], textStyle: { color: "#8a97ad" }, top: 0 },
+    legend: { data: ["总GMV", "优选品GMV"], textStyle: { color: "#74857c" }, top: 0 },
     grid: { left: 80, right: 24, top: 36, bottom: 40 },
-    xAxis: { type: "category", data: regionOrder, axisLine: { lineStyle: { color: "#3a4a68" } }, axisLabel: { color: "#8a97ad", interval: 0, rotate: 30 } },
-    yAxis: { type: "value", splitLine: { lineStyle: { color: "#26324a" } }, axisLabel: { color: "#8a97ad", formatter: function(v){ return v >= 10000 ? (v/10000) + "万" : v; } } },
+    xAxis: { type: "category", data: regionOrder, axisLine: { lineStyle: { color: "#c3d2c9" } }, axisLabel: { color: "#74857c", interval: 0, rotate: 30 } },
+    yAxis: { type: "value", splitLine: { lineStyle: { color: "#e5ede8" } }, axisLabel: { color: "#74857c", formatter: function(v){ return v >= 10000 ? (v/10000) + "万" : v; } } },
     series: [
-      { name: "总GMV", type: "bar", data: regionOrder.map(function(g){ return Math.round((map[g] || {}).gmv || 0); }), itemStyle: { color: "#3b82f6", borderRadius: [4,4,0,0] } },
-      { name: "优选品GMV", type: "bar", data: regionOrder.map(function(g){ return Math.round((map[g] || {}).preferred || 0); }), itemStyle: { color: "#22c55e", borderRadius: [4,4,0,0] } }
+      { name: "总GMV", type: "bar", data: regionOrder.map(function(g){ return Math.round((map[g] || {}).gmv || 0); }), itemStyle: { color: "#109b64", borderRadius: [4,4,0,0] } },
+      { name: "优选品GMV", type: "bar", data: regionOrder.map(function(g){ return Math.round((map[g] || {}).preferred || 0); }), itemStyle: { color: "#8ed0b5", borderRadius: [4,4,0,0] } }
     ]
   });
   return chart;
@@ -366,17 +368,17 @@ fetch(FILE + "?ts=" + Date.now())
       var tc = echarts.init(document.getElementById("trendChart"));
       tc.setOption({
         tooltip: { trigger: "axis" },
-        legend: { data: ["当日总GMV", "当日优选品GMV", "当日新增激活分享官"], textStyle: { color: "#8a97ad" }, top: 0 },
+        legend: { data: ["当日总GMV", "当日优选品GMV", "当日新增激活分享官"], textStyle: { color: "#74857c" }, top: 0 },
         grid: { left: 80, right: 24, top: 36, bottom: 30 },
-        xAxis: { type: "category", data: days.map(function(d){ return d.label; }), axisLine: { lineStyle: { color: "#3a4a68" } }, axisLabel: { color: "#8a97ad" } },
+        xAxis: { type: "category", data: days.map(function(d){ return d.label; }), axisLine: { lineStyle: { color: "#c3d2c9" } }, axisLabel: { color: "#74857c" } },
         yAxis: [
-          { type: "value", name: "GMV", splitLine: { lineStyle: { color: "#26324a" } }, axisLabel: { color: "#8a97ad", formatter: function(v){ return v >= 10000 ? (v/10000) + "万" : v; } } },
-          { type: "value", name: "人数", splitLine: { show: false }, axisLabel: { color: "#8a97ad" } }
+          { type: "value", name: "GMV", splitLine: { lineStyle: { color: "#e5ede8" } }, axisLabel: { color: "#74857c", formatter: function(v){ return v >= 10000 ? (v/10000) + "万" : v; } } },
+          { type: "value", name: "人数", splitLine: { show: false }, axisLabel: { color: "#74857c" } }
         ],
         series: [
-          { name: "当日总GMV", type: "bar", data: days.map(function(d){ return Math.round(d.gmv); }), itemStyle: { color: "#3b82f6", borderRadius: [4,4,0,0] } },
-          { name: "当日优选品GMV", type: "bar", data: days.map(function(d){ return Math.round(d.preferred); }), itemStyle: { color: "#22c55e", borderRadius: [4,4,0,0] } },
-          { name: "当日新增激活分享官", type: "line", yAxisIndex: 1, smooth: true, data: days.map(function(d){ return d.activated; }), itemStyle: { color: "#f59e0b" } }
+          { name: "当日总GMV", type: "bar", data: days.map(function(d){ return Math.round(d.gmv); }), itemStyle: { color: "#109b64", borderRadius: [4,4,0,0] } },
+          { name: "当日优选品GMV", type: "bar", data: days.map(function(d){ return Math.round(d.preferred); }), itemStyle: { color: "#8ed0b5", borderRadius: [4,4,0,0] } },
+          { name: "当日新增激活分享官", type: "line", yAxisIndex: 1, smooth: true, data: days.map(function(d){ return d.activated; }), itemStyle: { color: "#0ea5a0" } }
         ]
       });
     } else {
