@@ -49,6 +49,15 @@
   th { color: var(--muted); font-weight: 500; background: #f2f7f4; }
   tr:hover td { background: #f2f9f5; }
   tr.total td { font-weight: 700; border-top: 2px solid #bfe0d0; color: var(--deep); background: #f0faf5; }
+  .table-scroll { max-height: 560px; overflow-y: auto; }
+  .table-scroll.expanded { max-height: none; }
+  .toggle-btn {
+    display: block; margin: 10px auto 0; padding: 6px 18px; font-size: 13px;
+    background: #eef7f2; color: var(--deep); border: 1px solid var(--accent);
+    border-radius: 16px; cursor: pointer;
+  }
+  .toggle-btn:hover { background: #dcefe6; }
+  @media (max-width: 640px) { .table-scroll { max-height: 60vh; } }
   .loading { text-align: center; color: var(--muted); padding: 60px 0; font-size: 14px; }
   .err { color: var(--red); }
   @media (max-width: 640px) { body { padding: 12px; } .card .value { font-size: 24px; } }
@@ -85,7 +94,10 @@
       <div class="chart"><div id="regionTodayGmv"></div></div>
 
       <div class="section-title">会客厅数据详情 · 当日（点击表头排序）</div>
-      <div class="card" style="overflow-x:auto"><table id="topTodayTable"></table></div>
+      <div class="card">
+        <div class="table-scroll" id="scrollToday" style="overflow-x:auto"><table id="topTodayTable"></table></div>
+        <button class="toggle-btn" onclick="toggleScroll('scrollToday',this)">展开全部</button>
+      </div>
     </div>
 
     <div id="viewMonth" style="display:none">
@@ -102,7 +114,10 @@
       <div class="chart"><div id="trendChart"></div></div>
 
       <div class="section-title">会客厅数据详情 · 当月累计（点击表头排序）</div>
-      <div class="card" style="overflow-x:auto"><table id="topTable"></table></div>
+      <div class="card">
+        <div class="table-scroll" id="scrollMonth" style="overflow-x:auto"><table id="topTable"></table></div>
+        <button class="toggle-btn" onclick="toggleScroll('scrollMonth',this)">展开全部</button>
+      </div>
     </div>
 
   </div>
@@ -306,8 +321,8 @@ function regionBarChart(elId, regionOrder, map) {
   chart.setOption({
     tooltip: { trigger: "axis", valueFormatter: function(v){ return Number(v).toLocaleString("zh-CN") + " 元"; } },
     legend: { data: ["总GMV", "优选品GMV"], textStyle: { color: "#74857c" }, top: 0 },
-    grid: { left: 80, right: 24, top: 36, bottom: 40 },
-    xAxis: { type: "category", data: regionOrder, axisLine: { lineStyle: { color: "#c3d2c9" } }, axisLabel: { color: "#74857c", interval: 0, rotate: 30 } },
+    grid: { left: 12, right: 24, top: 36, bottom: 12, containLabel: true },
+    xAxis: { type: "category", data: regionOrder, axisTick: { alignWithLabel: true }, axisLine: { lineStyle: { color: "#c3d2c9" } }, axisLabel: { color: "#74857c", interval: 0, rotate: 0, fontSize: 11, formatter: regionNameFormatter } },
     yAxis: { type: "value", splitLine: { lineStyle: { color: "#e5ede8" } }, axisLabel: { color: "#74857c", formatter: function(v){ return v >= 10000 ? (v/10000) + "万" : v; } } },
     series: [
       { name: "总GMV", type: "bar", data: regionOrder.map(function(g){ return Math.round((map[g] || {}).gmv || 0); }), itemStyle: { color: "#109b64", borderRadius: [4,4,0,0] } },
@@ -329,8 +344,8 @@ function drawMonthCharts() {
     tc.setOption({
       tooltip: { trigger: "axis" },
       legend: { data: ["当日总GMV", "当日优选品GMV", "当日新增激活分享官"], textStyle: { color: "#74857c" }, top: 0 },
-      grid: { left: 80, right: 24, top: 36, bottom: 30 },
-      xAxis: { type: "category", data: TREND_DAYS.map(function(d){ return d.label; }), axisLine: { lineStyle: { color: "#c3d2c9" } }, axisLabel: { color: "#74857c" } },
+      grid: { left: 12, right: 24, top: 36, bottom: 12, containLabel: true },
+      xAxis: { type: "category", data: TREND_DAYS.map(function(d){ return d.label; }), axisTick: { alignWithLabel: true }, axisLine: { lineStyle: { color: "#c3d2c9" } }, axisLabel: { color: "#74857c" } },
       yAxis: [
         { type: "value", name: "GMV", splitLine: { lineStyle: { color: "#e5ede8" } }, axisLabel: { color: "#74857c", formatter: function(v){ return v >= 10000 ? (v/10000) + "万" : v; } } },
         { type: "value", name: "人数", splitLine: { show: false }, axisLabel: { color: "#74857c" } }
@@ -345,6 +360,14 @@ function drawMonthCharts() {
     holder.style.display = "none";
     title.style.display = "none";
   }
+}
+function toggleScroll(id, btn) {
+  var el = document.getElementById(id);
+  var expanded = el.classList.toggle("expanded");
+  btn.textContent = expanded ? "收起" : "展开全部";
+}
+function regionNameFormatter(v) {
+  return String(v).replace("（", "\n（");
 }
 function switchTab(tab) {
   document.getElementById("viewDaily").style.display = tab === "daily" ? "" : "none";
