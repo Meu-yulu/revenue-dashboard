@@ -37,6 +37,15 @@
   .card { background: var(--card); border: 1px solid var(--card-border); border-radius: 12px; padding: 18px 20px; box-shadow: 0 2px 8px rgba(15,60,40,.06); }
   .card .label { color: var(--muted); font-size: 13px; margin-bottom: 8px; }
   .card .value { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--deep); }
+  .pct { font-weight: 700; white-space: nowrap; }
+  table th:first-child, table td:first-child { position: sticky; left: 0; background: var(--card); }
+  table th:first-child { z-index: 3; box-shadow: inset -1px 0 0 var(--card-border); }
+  table td:first-child { z-index: 1; font-weight: 600; box-shadow: inset -1px 0 0 var(--card-border); }
+  tr.total td:first-child { background: #f0faf5; }
+  @media (max-width: 640px) {
+    table { font-size: 12px; }
+    th, td { padding: 7px 8px; }
+  }
   .card .value small { font-size: 14px; font-weight: 400; color: var(--muted); margin-left: 4px; }
   .progress-bar { height: 8px; background: #e5ede8; border-radius: 4px; overflow: hidden; margin-top: 10px; }
   .progress-fill { height: 100%; border-radius: 4px; transition: width .6s ease; }
@@ -90,7 +99,7 @@
       <div class="section-title">当日情况 · 全区合计（<span id="todayDate"></span>）· 日目标按月目标÷<span id="daysInMonthLabel"></span>天拆解</div>
       <div class="grid4" id="todayCards"></div>
 
-      <div class="section-title">当日分区情况（<span id="todayDate2"></span>）</div>
+      <div class="section-title">当日分区完成进度（<span id="todayDate2"></span>，日目标=分区月目标÷当月天数）</div>
       <div class="card" style="overflow-x:auto"><table id="regionTodayTable"></table></div>
 
       <div class="section-title">当日分区 GMV</div>
@@ -107,7 +116,7 @@
       <div class="section-title">当月累计完成进度 · 全区合计</div>
       <div class="grid4" id="monthCards"></div>
 
-      <div class="section-title">当月分区累计</div>
+      <div class="section-title">当月分区完成进度</div>
       <div class="card" style="overflow-x:auto"><table id="regionMonthTable"></table></div>
 
       <div class="section-title">当月分区 GMV（总 GMV / 优选品 GMV）</div>
@@ -258,25 +267,45 @@ function monthCard(m, totals, target, show) {
     '<div class="progress-bar"><div class="progress-fill" style="width:' + Math.min(p, 100).toFixed(1) + '%;background:' + c + '"></div></div>' +
     '<div class="progress-text"><span style="color:' + c + ';font-weight:600">完成 ' + p.toFixed(1) + '%</span><span>目标 ' + m.fmt(target) + '</span></div></div>';
 }
-function regionTable(elId, regionOrder, map, showShare) {
+function regionProgressTable(elId, regionOrder, tgtMap, map, showShare) {
+  var pctCols = ["gmv", "preferred", "activated"];
+  var meta = { gmv: METRICS[0], preferred: METRICS[1], activated: METRICS[2], item19980: METRICS[3] };
   var html = "<tr><th>区域</th>";
-  METRICS.forEach(function(m){ html += "<th>" + m.name + "(" + m.unit + ")</th>"; });
+  pctCols.forEach(function(k) {
+    html += "<th>" + meta[k].name + "(" + meta[k].unit + ")</th><th>目标</th><th>进度</th>";
+  });
+  html += "<th>" + meta.item19980.name + "</th>";
   if (showShare) html += "<th>总GMV占比</th>";
   html += "</tr>";
-  var total = { gmv: 0, preferred: 0, activated: 0, item19980: 0 };
-  var grand = sumOf(map);
+  var sum = { gmv: 0, preferred: 0, activated: 0, item19980: 0 };
+  var tgtSum = { gmv: 0, preferred: 0, activated: 0 };
+  var grandGmv = sumOf(map).gmv;
   regionOrder.forEach(function(g) {
     var v = map[g] || { gmv: 0, preferred: 0, activated: 0, item19980: 0 };
+    var t = tgtMap[g] || { gmv: 0, preferred: 0, activated: 0, item19980: 0 };
     html += "<tr><td>" + g + "</td>";
-    METRICS.forEach(function(m) {
-      total[m.key] += v[m.key] || 0;
-      html += "<td>" + m.fmt(v[m.key] || 0) + "</td>";
+    pctCols.forEach(function(k) {
+      var val = v[k] || 0, tg = t[k] || 0;
+      sum[k] += val; tgtSum[k] += tg;
+      var p = tg > 0 ? val / tg * 100 : -1;
+      var pc = p < 0 ? "#b6c5bc" : progressColor(p);
+      html += "<td>" + meta[k].fmt(val) + "</td><td>" + (tg > 0 ? meta[k].fmt(tg) : "—") + "</td>" +
+        '<td class="pct" style="color:' + pc + '">' + (p < 0 ? "—" : p.toFixed(1) + "%") + "</td>";
     });
-    if (showShare) html += "<td>" + (grand.gmv > 0 ? ((v.gmv / grand.gmv) * 100).toFixed(1) : "0") + "%</td>";
+    sum.item19980 += v.item19980 || 0;
+    html += "<td>" + (v.item19980 || 0) + "</td>";
+    if (showShare) html += "<td>" + (grandGmv > 0 ? ((v.gmv / grandGmv) * 100).toFixed(1) : "0") + "%</td>";
     html += "</tr>";
   });
   html += "<tr class='total'><td>全区合计</td>";
-  METRICS.forEach(function(m){ html += "<td>" + m.fmt(grand[m.key]) + "</td>"; });
+  pctCols.forEach(function(k) {
+    var tg = tgtSum[k], val = sum[k];
+    var p = tg > 0 ? val / tg * 100 : -1;
+    var pc = p < 0 ? "#b6c5bc" : progressColor(p);
+    html += "<td>" + meta[k].fmt(val) + "</td><td>" + (tg > 0 ? meta[k].fmt(tg) : "—") + "</td>" +
+      '<td class="pct" style="color:' + pc + '">' + (p < 0 ? "—" : p.toFixed(1) + "%") + "</td>";
+  });
+  html += "<td>" + sum.item19980 + "</td>";
   if (showShare) html += "<td>100%</td>";
   html += "</tr>";
   document.getElementById(elId).innerHTML = html;
@@ -394,7 +423,7 @@ function switchTab(tab) {
   window.scrollTo(0, 0);
 }
 
-var DATA = null, DAILY = [], REGION_ORDER = [], TGT = null, ACC_ORGS = [], ACC_MAP = null, ACC_TOTALS = null, TREND_DAYS = [], DAILY_TGT = {}, DAYS_IN_MONTH = 30;
+var DATA = null, DAILY = [], REGION_ORDER = [], TGT = null, ACC_ORGS = [], ACC_MAP = null, ACC_TOTALS = null, TREND_DAYS = [], DAILY_TGT = {}, DAYS_IN_MONTH = 30, RT = {}, RT_DAILY = {};
 var FILE = "每日业绩.xlsx";
 
 function renderDaily() {
@@ -407,7 +436,7 @@ function renderDaily() {
   var map = byRegion(day.orgs, REGION_ORDER);
   var totals = sumOf(map);
   document.getElementById("todayCards").innerHTML = METRICS.map(function(m){ return todayCard(m, totals); }).join("");
-  regionTable("regionTodayTable", REGION_ORDER, map, false);
+  regionProgressTable("regionTodayTable", REGION_ORDER, RT_DAILY, map, false);
   regionBarChart("regionTodayGmv", REGION_ORDER, map);
   orgTable("topTodayTable", day.orgs);
 }
@@ -439,14 +468,28 @@ fetch(FILE + "?ts=" + Date.now())
 
     // 按月目标÷当月天数拆解日目标（天数按最新数据所在月份计算）
     var monthOfData = DAILY[DAILY.length - 1].date.m;
-    var daysInMonth = new Date(new Date().getFullYear(), monthOfData, 0).getDate();
-    DAILY_TGT = {
-      gmv: Math.round((TGT.gmv || 0) / daysInMonth),
-      preferred: Math.round((TGT.preferred || 0) / daysInMonth),
-      activated: Math.ceil((TGT.activated || 0) / daysInMonth),
-      item19980: TGT.item19980 ? Math.ceil(TGT.item19980 / daysInMonth) : 0
-    };
-    DAYS_IN_MONTH = daysInMonth;
+    DAYS_IN_MONTH = new Date(new Date().getFullYear(), monthOfData, 0).getDate();
+
+    // 分区目标表：分区日目标 = 分区月目标÷当月天数
+    RT = {};
+    targets.regions.forEach(function(r) { RT[r.name] = r; });
+    RT_DAILY = {};
+    Object.keys(RT).forEach(function(g) {
+      RT_DAILY[g] = {
+        gmv: Math.round((RT[g].gmv || 0) / DAYS_IN_MONTH),
+        preferred: Math.round((RT[g].preferred || 0) / DAYS_IN_MONTH),
+        activated: Math.ceil((RT[g].activated || 0) / DAYS_IN_MONTH),
+        item19980: 0
+      };
+    });
+
+    // 全区日目标 = 各分区日目标之和（与分区表口径一致）
+    DAILY_TGT = { gmv: 0, preferred: 0, activated: 0, item19980: 0 };
+    Object.keys(RT_DAILY).forEach(function(g) {
+      DAILY_TGT.gmv += RT_DAILY[g].gmv;
+      DAILY_TGT.preferred += RT_DAILY[g].preferred;
+      DAILY_TGT.activated += RT_DAILY[g].activated;
+    });
 
     var has19980 = targets.has19980 ||
       ACC_ORGS.some(function(o){ return o.item19980 !== 0; }) ||
@@ -472,7 +515,7 @@ fetch(FILE + "?ts=" + Date.now())
       var show = m.key !== "item19980" || has19980;
       return monthCard(m, ACC_TOTALS, TGT[m.key], show);
     }).join("");
-    regionTable("regionMonthTable", REGION_ORDER, ACC_MAP, true);
+    regionProgressTable("regionMonthTable", REGION_ORDER, RT, ACC_MAP, true);
 
     // 月视图图表延后到切页签时绘制（隐藏容器尺寸为0会导致图表空白）
     TREND_DAYS = DAILY.map(function(s) {
