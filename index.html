@@ -84,7 +84,7 @@
       <div class="section-title">当日分区 GMV</div>
       <div class="chart"><div id="regionTodayGmv"></div></div>
 
-      <div class="section-title">当日会客厅 GMV TOP10</div>
+      <div class="section-title">会客厅数据详情 · 当日（点击表头排序）</div>
       <div class="card" style="overflow-x:auto"><table id="topTodayTable"></table></div>
     </div>
 
@@ -101,7 +101,7 @@
       <div class="section-title">日达成趋势</div>
       <div class="chart"><div id="trendChart"></div></div>
 
-      <div class="section-title">会客厅 GMV TOP10 · 当月累计</div>
+      <div class="section-title">会客厅数据详情 · 当月累计（点击表头排序）</div>
       <div class="card" style="overflow-x:auto"><table id="topTable"></table></div>
     </div>
 
@@ -253,14 +253,49 @@ function regionTable(elId, regionOrder, map, showShare) {
   html += "</tr>";
   document.getElementById(elId).innerHTML = html;
 }
-function top10Table(elId, orgs) {
-  var top = orgs.slice().sort(function(a, b){ return b.gmv - a.gmv; }).slice(0, 10);
-  var html = "<tr><th>排名</th><th>会客厅</th><th>大区</th><th>总GMV(元)</th><th>优选品GMV(元)</th><th>新增激活分享官(人)</th></tr>";
-  top.forEach(function(o, i) {
-    html += "<tr><td>" + (i + 1) + "</td><td>" + o.org + "</td><td>" + (o.region || "-") + "</td><td>" +
-      o.gmv.toLocaleString("zh-CN", { maximumFractionDigits: 2 }) + "</td><td>" +
-      o.preferred.toLocaleString("zh-CN", { maximumFractionDigits: 2 }) + "</td><td>" + o.activated + "</td></tr>";
+// 会客厅数据详情表（全量，表头可排序）
+var ORG_COLS = [
+  { key: "org",       name: "会客厅",            num: false },
+  { key: "region",    name: "大区",              num: false },
+  { key: "gmv",       name: "总GMV(元)",          num: true  },
+  { key: "preferred", name: "优选品GMV(元)",      num: true  },
+  { key: "activated", name: "新增激活分享官(人)", num: true  },
+  { key: "item19980", name: "19980完成个数(个)",  num: true  }
+];
+var ORG_TABLE_STATE = {};
+function orgTable(elId, orgs) {
+  ORG_TABLE_STATE[elId] = { orgs: orgs, key: "gmv", dir: -1 };
+  drawOrgTable(elId);
+}
+function sortOrgTable(elId, key) {
+  var st = ORG_TABLE_STATE[elId];
+  if (st.key === key) { st.dir = -st.dir; } else { st.key = key; st.dir = -1; }
+  drawOrgTable(elId);
+}
+function drawOrgTable(elId) {
+  var st = ORG_TABLE_STATE[elId];
+  var col = ORG_COLS.find(function(c){ return c.key === st.key; });
+  var rows = st.orgs.slice().sort(function(a, b) {
+    var va = a[st.key], vb = b[st.key];
+    if (col.num) return ((Number(va) || 0) - (Number(vb) || 0)) * st.dir;
+    return String(va).localeCompare(String(vb), "zh") * st.dir;
   });
+  var html = "<tr>";
+  ORG_COLS.forEach(function(c) {
+    var arrow = c.key === st.key ? (st.dir === -1 ? " ▼" : " ▲") : "";
+    html += '<th style="cursor:pointer;white-space:nowrap" onclick="sortOrgTable(\'' + elId + '\',\'' + c.key + '\')">' + c.name + arrow + '</th>';
+  });
+  html += "</tr>";
+  var has19980col = st.orgs.some(function(o){ return o.item19980 !== 0; });
+  rows.forEach(function(o) {
+    html += "<tr><td>" + o.org + "</td><td>" + (o.region || "-") + "</td><td>" +
+      (o.gmv || 0).toLocaleString("zh-CN", { maximumFractionDigits: 2 }) + "</td><td>" +
+      (o.preferred || 0).toLocaleString("zh-CN", { maximumFractionDigits: 2 }) + "</td><td>" +
+      (o.activated || 0) + "</td>";
+    html += has19980col ? ("<td>" + (o.item19980 || 0) + "</td>") : "<td>—</td>";
+    html += "</tr>";
+  });
+  if (!rows.length) html += "<tr><td colspan='6' style='text-align:center;color:#74857c'>暂无数据</td></tr>";
   document.getElementById(elId).innerHTML = html;
 }
 function regionBarChart(elId, regionOrder, map) {
@@ -281,16 +316,47 @@ function regionBarChart(elId, regionOrder, map) {
   });
   return chart;
 }
+function drawMonthCharts() {
+  regionBarChart("regionGmv", REGION_ORDER, ACC_MAP);
+  var holder = document.getElementById("trendChart").parentNode;
+  var title = holder.previousElementSibling;
+  if (TREND_DAYS.length > 1) {
+    holder.style.display = ""; title.style.display = "";
+    var el = document.getElementById("trendChart");
+    var old = echarts.getInstanceByDom(el);
+    if (old) old.dispose();
+    var tc = echarts.init(el);
+    tc.setOption({
+      tooltip: { trigger: "axis" },
+      legend: { data: ["当日总GMV", "当日优选品GMV", "当日新增激活分享官"], textStyle: { color: "#74857c" }, top: 0 },
+      grid: { left: 80, right: 24, top: 36, bottom: 30 },
+      xAxis: { type: "category", data: TREND_DAYS.map(function(d){ return d.label; }), axisLine: { lineStyle: { color: "#c3d2c9" } }, axisLabel: { color: "#74857c" } },
+      yAxis: [
+        { type: "value", name: "GMV", splitLine: { lineStyle: { color: "#e5ede8" } }, axisLabel: { color: "#74857c", formatter: function(v){ return v >= 10000 ? (v/10000) + "万" : v; } } },
+        { type: "value", name: "人数", splitLine: { show: false }, axisLabel: { color: "#74857c" } }
+      ],
+      series: [
+        { name: "当日总GMV", type: "bar", data: TREND_DAYS.map(function(d){ return Math.round(d.gmv); }), itemStyle: { color: "#109b64", borderRadius: [4,4,0,0] } },
+        { name: "当日优选品GMV", type: "bar", data: TREND_DAYS.map(function(d){ return Math.round(d.preferred); }), itemStyle: { color: "#8ed0b5", borderRadius: [4,4,0,0] } },
+        { name: "当日新增激活分享官", type: "line", yAxisIndex: 1, smooth: true, data: TREND_DAYS.map(function(d){ return d.activated; }), itemStyle: { color: "#0ea5a0" } }
+      ]
+    });
+  } else {
+    holder.style.display = "none";
+    title.style.display = "none";
+  }
+}
 function switchTab(tab) {
   document.getElementById("viewDaily").style.display = tab === "daily" ? "" : "none";
   document.getElementById("viewMonth").style.display = tab === "month" ? "" : "none";
   document.getElementById("tabDaily").className = tab === "daily" ? "tab active" : "tab";
   document.getElementById("tabMonth").className = tab === "month" ? "tab active" : "tab";
   if (tab === "daily" && DAILY.length) renderDaily();
+  if (tab === "month" && ACC_MAP) drawMonthCharts();
   window.scrollTo(0, 0);
 }
 
-var DATA = null, DAILY = [], REGION_ORDER = [], TGT = null, ACC_ORGS = [], ACC_MAP = null, ACC_TOTALS = null;
+var DATA = null, DAILY = [], REGION_ORDER = [], TGT = null, ACC_ORGS = [], ACC_MAP = null, ACC_TOTALS = null, TREND_DAYS = [];
 var FILE = "11月份总.xlsx";
 
 function renderDaily() {
@@ -304,7 +370,7 @@ function renderDaily() {
   document.getElementById("todayCards").innerHTML = METRICS.map(function(m){ return todayCard(m, totals); }).join("");
   regionTable("regionTodayTable", REGION_ORDER, map, false);
   regionBarChart("regionTodayGmv", REGION_ORDER, map);
-  top10Table("topTodayTable", day.orgs);
+  orgTable("topTodayTable", day.orgs);
 }
 
 fetch(FILE + "?ts=" + Date.now())
@@ -357,36 +423,13 @@ fetch(FILE + "?ts=" + Date.now())
       return monthCard(m, ACC_TOTALS, TGT[m.key], show);
     }).join("");
     regionTable("regionMonthTable", REGION_ORDER, ACC_MAP, true);
-    regionBarChart("regionGmv", REGION_ORDER, ACC_MAP);
 
-    // 日趋势
-    if (DAILY.length > 1) {
-      var days = DAILY.map(function(s) {
-        var t = sumOf(byRegion(s.orgs, REGION_ORDER));
-        return { label: s.date.m + "." + s.date.d, gmv: t.gmv, preferred: t.preferred, activated: t.activated };
-      });
-      var tc = echarts.init(document.getElementById("trendChart"));
-      tc.setOption({
-        tooltip: { trigger: "axis" },
-        legend: { data: ["当日总GMV", "当日优选品GMV", "当日新增激活分享官"], textStyle: { color: "#74857c" }, top: 0 },
-        grid: { left: 80, right: 24, top: 36, bottom: 30 },
-        xAxis: { type: "category", data: days.map(function(d){ return d.label; }), axisLine: { lineStyle: { color: "#c3d2c9" } }, axisLabel: { color: "#74857c" } },
-        yAxis: [
-          { type: "value", name: "GMV", splitLine: { lineStyle: { color: "#e5ede8" } }, axisLabel: { color: "#74857c", formatter: function(v){ return v >= 10000 ? (v/10000) + "万" : v; } } },
-          { type: "value", name: "人数", splitLine: { show: false }, axisLabel: { color: "#74857c" } }
-        ],
-        series: [
-          { name: "当日总GMV", type: "bar", data: days.map(function(d){ return Math.round(d.gmv); }), itemStyle: { color: "#109b64", borderRadius: [4,4,0,0] } },
-          { name: "当日优选品GMV", type: "bar", data: days.map(function(d){ return Math.round(d.preferred); }), itemStyle: { color: "#8ed0b5", borderRadius: [4,4,0,0] } },
-          { name: "当日新增激活分享官", type: "line", yAxisIndex: 1, smooth: true, data: days.map(function(d){ return d.activated; }), itemStyle: { color: "#0ea5a0" } }
-        ]
-      });
-    } else {
-      document.getElementById("trendChart").parentNode.style.display = "none";
-document.getElementById("trendChart").parentNode.previousElementSibling.style.display = "none";
-    }
-
-    top10Table("topTable", ACC_ORGS);
+    // 月视图图表延后到切页签时绘制（隐藏容器尺寸为0会导致图表空白）
+    TREND_DAYS = DAILY.map(function(s) {
+      var t = sumOf(byRegion(s.orgs, REGION_ORDER));
+      return { label: s.date.m + "." + s.date.d, gmv: t.gmv, preferred: t.preferred, activated: t.activated };
+    });
+    orgTable("topTable", ACC_ORGS);
   })
   .catch(function(e) {
     document.getElementById("loading").innerHTML = '<span class="err">数据加载失败：' + e.message + '。请确认 Excel 文件已上传且工作表结构未变。</span>';
