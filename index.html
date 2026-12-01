@@ -160,12 +160,22 @@ function sheetRows(ws) {
   var data = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "" });
   return data.filter(function(row) { return row.some(function(v){ return String(v).trim() !== ""; }); });
 }
+// 自动定位表头行：在前几行中找含有关键字的行
+function findHeaderRow(rows, keywords) {
+  for (var i = 0; i < Math.min(rows.length, 5); i++) {
+    var joined = rows[i].map(function(v){ return String(v); }).join("|");
+    var hit = keywords.filter(function(k){ return joined.indexOf(k) >= 0; }).length;
+    if (hit >= Math.min(2, keywords.length)) return i;
+  }
+  return 0;
+}
 function parseTargets(wb) {
   var name = wb.SheetNames.find(function(n){ return n.indexOf("目标") >= 0; });
   if (!name) return null;
   var rows = sheetRows(wb.Sheets[name]);
   if (rows.length < 2) return null;
-  var headers = rows[0];
+  var hIdx = findHeaderRow(rows, ["大区", "目标"]);
+  var headers = rows[hIdx];
   var ci = {
     region:    colIndex(headers, ["大区", "区域"]),
     gmv:       colIndex(headers, ["GMV总目标", "总目标"]),
@@ -174,7 +184,7 @@ function parseTargets(wb) {
     item19980: colIndex(headers, ["19980"])
   };
   var regions = [];
-  for (var r = 1; r < rows.length; r++) {
+  for (var r = hIdx + 1; r < rows.length; r++) {
     var region = String(rows[r][ci.region] || "").trim();
     if (!region) continue;
     regions.push({
@@ -190,7 +200,8 @@ function parseTargets(wb) {
 function parseDetail(wb, sheetName) {
   var rows = sheetRows(wb.Sheets[sheetName]);
   if (rows.length < 2) return null;
-  var headers = rows[0];
+  var hIdx = findHeaderRow(rows, ["组织", "总GMV"]);
+  var headers = rows[hIdx];
   var ci = {
     region:    colIndex(headers, ["大区", "区域"]),
     org:       colIndex(headers, ["组织", "会客厅"]),
@@ -201,7 +212,7 @@ function parseDetail(wb, sheetName) {
   };
   if (ci.gmv < 0) return null;
   var orgs = [];
-  for (var r = 1; r < rows.length; r++) {
+  for (var r = hIdx + 1; r < rows.length; r++) {
     var name = String(rows[r][ci.org] || "").trim();
     if (!name) continue;
     orgs.push({
