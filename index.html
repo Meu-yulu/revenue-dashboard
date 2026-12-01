@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>营收进度看板</title>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<style>
+  :root {
+    --bg: #0f1420; --card: #1a2233; --card-border: #26324a;
+    --text: #e8edf5; --muted: #8a97ad; --accent: #3b82f6;
+    --green: #22c55e; --orange: #f59e0b; --red: #ef4444;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: var(--bg); color: var(--text); font-family: "Microsoft YaHei", "PingFang SC", sans-serif; min-height: 100vh; padding: 20px; }
+  .wrap { max-width: 1200px; margin: 0 auto; }
+  header { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+  h1 { font-size: 22px; font-weight: 600; }
+  .update { color: var(--muted); font-size: 13px; }
+  .section-title { font-size: 15px; color: var(--muted); margin: 22px 0 12px; font-weight: 500; }
+  .grid4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
+  .card { background: var(--card); border: 1px solid var(--card-border); border-radius: 12px; padding: 18px 20px; }
+  .card .label { color: var(--muted); font-size: 13px; margin-bottom: 8px; }
+  .card .value { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .card .value small { font-size: 14px; font-weight: 400; color: var(--muted); margin-left: 4px; }
+  .progress-bar { height: 8px; background: #0b0f18; border-radius: 4px; overflow: hidden; margin-top: 10px; }
+  .progress-fill { height: 100%; border-radius: 4px; transition: width .6s ease; }
+  .progress-text { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .chart { background: var(--card); border: 1px solid var(--card-border); border-radius: 12px; padding: 10px; margin-bottom: 14px; }
+  .chart > div { width: 100%; height: 320px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 9px 12px; text-align: right; border-bottom: 1px solid var(--card-border); }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 500; }
+  tr:hover td { background: #202a40; }
+  tr.total td { font-weight: 700; border-top: 2px solid #3a4a68; color: #ffd479; }
+  .loading { text-align: center; color: var(--muted); padding: 60px 0; font-size: 14px; }
+  .err { color: var(--red); }
+  @media (max-width: 640px) { body { padding: 12px; } .card .value { font-size: 24px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>公司营收进度看板</h1>
+    <div class="update" id="updateInfo">正在加载数据…</div>
+  </header>
+  <div class="loading" id="loading">正在解析 Excel 数据表…</div>
+  <div id="content" style="display:none">
+    <div class="section-title">当日情况 · 全区合计（<span id="todayDate"></span>）</div>
+    <div class="grid4" id="todayCards"></div>
+
+    <div class="section-title">当日分区情况（<span id="todayDate2"></span>）</div>
+    <div class="card" style="overflow-x:auto"><table id="regionTodayTable"></table></div>
+
+    <div class="section-title">当月累计完成进度 · 全区合计</div>
+    <div class="grid4" id="monthCards"></div>
+
+    <div class="section-title">当月分区累计</div>
+    <div class="card" style="overflow-x:auto"><table id="regionMonthTable"></table></div>
+
+    <div class="section-title">当月分区 GMV（总 GMV / 优选品 GMV）</div>
+    <div class="chart"><div id="regionGmv"></div></div>
+
+    <div class="section-title">日达成趋势（每天一个日达成工作表时自动生成）</div>
+    <div class="chart"><div id="trendChart"></div></div>
+
+    <div class="section-title">会客厅 GMV TOP10 · 当月累计</div>
+    <div class="card" style="overflow-x:auto"><table id="topTable"></table></div>
+  </div>
+</div>
+
+<script>
+var METRICS = [
+  { key: "gmv",       name: "总GMV",          unit: "元", fmt: function(v){ return v.toLocaleString("zh-CN", {maximumFractionDigits: 0}); } },
+  { key: "preferred", name: "优选品GMV",      unit: "元", fmt: function(v){ return v.toLocaleString("zh-CN", {maximumFractionDigits: 0}); } },
+  { key: "activated", name: "新增激活分享官",  unit: "人", fmt: function(v){ return v.toLocaleString("zh-CN"); } },
+  { key: "item19980", name: "19980完成个数",   unit: "个", fmt: function(v){ return v.toLocaleString("zh-CN"); } }
+];
+var REGION_COLORS = ["#3b82f6", "#22c55e", "#f59e0b", "#a855f7", "#ec4899", "#14b8a6", "#f97316", "#64748b", "#06b6d4"];
+
+function colIndex(headers, candidates) {
+  for (var i = 0; i < headers.length; i++) {
+    var h = String(headers[i] == null ? "" : headers[i]);
+    for (var j = 0; j < candidates.length; j++) {
+      if (h.indexOf(candidates[j]) >= 0) return i;
+    }
+  }
+  return -1;
+}
+function sheetRows(ws) {
+  var data = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "" });
+  return data.filter(function(row) { return row.some(function(v){ return String(v).trim() !== ""; }); });
+}
+// 解析目标表
+function parseTargets(wb) {
+  var name = wb.SheetNames.find(function(n){ return n.indexOf("目标") >= 0; });
+  if (!name) return null;
+  var rows = sheetRows(wb.Sheets[name]);
+  if (rows.length < 2) return null;
+  var headers = rows[0];
+  var ci = {
+    region:    colIndex(headers, ["大区", "区域"]),
+    gmv:       colIndex(headers, ["GMV总目标", "总目标"]),
+    preferred: colIndex(headers, ["优选品GMV目标", "优选品"]),
+    activated: colIndex(headers, ["激活目标", "分享官激活"]),
+    item19980: colIndex(headers, ["19980"])
+  };
+  var regions = [];
+  for (var r = 1; r < rows.length; r++) {
+    var region = String(rows[r][ci.region] || "").trim();
+    if (!region) continue;
+    regions.push({
+      name: region,
+      gmv: Number(rows[r][ci.gmv]) || 0,
+      preferred: ci.preferred >= 0 ? (Number(rows[r][ci.preferred]) || 0) : 0,
+      activated: ci.activated >= 0 ? (Number(rows[r][ci.activated]) || 0) : 0,
+      item19980: ci.item19980 >= 0 ? (Number(rows[r][ci.item19980]) || 0) : null
+    });
+  }
+  return { regions: regions, has19980: ci.item19980 >= 0 };
+}
+// 解析组织明细表（累计 / 某日）
+function parseDetail(wb, sheetName, keys) {
+  var rows = sheetRows(wb.Sheets[sheetName]);
+  if (rows.length < 2) return null;
+  var headers = rows[0];
+  var ci = {
+    region:    colIndex(headers, ["大区", "区域"]),
+    org:       colIndex(headers, ["组织", "会客厅"]),
+    gmv:       colIndex(headers, ["总GMV"]),
+    preferred: colIndex(headers, ["优选品GMV"]),
+    activated: colIndex(headers, ["新增激活"]),
+    item19980: colIndex(headers, ["19980"])
+  };
+  if (ci.gmv < 0) return null;
+  var orgs = [];
+  for (var r = 1; r < rows.length; r++) {
+    var name = String(rows[r][ci.org] || "").trim();
+    if (!name) continue;
+    orgs.push({
+      org: name,
+      region: ci.region >= 0 ? String(rows[r][ci.region] || "").trim() : "",
+      gmv: Number(rows[r][ci.gmv]) || 0,
+      preferred: ci.preferred >= 0 ? (Number(rows[r][ci.preferred]) || 0) : 0,
+      activated: ci.activated >= 0 ? (Number(rows[r][ci.activated]) || 0) : 0,
+      item19980: ci.item19980 >= 0 ? (Number(rows[r][ci.item19980]) || 0) : 0
+    });
+  }
+  return orgs;
+}
+// 提取工作表名中的日期（如 11.30日达成情况 -> {m:11,d:30}）
+function sheetDate(name) {
+  var m = name.match(/(\d{1,2})[\.月](\d{1,2})/);
+  return m ? { m: Number(m[1]), d: Number(m[2]) } : null;
+}
+function byRegion(orgs, regionOrder) {
+  var map = {};
+  regionOrder.forEach(function(r){ map[r] = { gmv: 0, preferred: 0, activated: 0, item19980: 0 }; });
+  orgs.forEach(function(o) {
+    var g = o.region || "未分区";
+    if (!map[g]) map[g] = { gmv: 0, preferred: 0, activated: 0, item19980: 0 };
+    map[g].gmv += o.gmv; map[g].preferred += o.preferred;
+    map[g].activated += o.activated; map[g].item19980 += o.item19980;
+  });
+  return map;
+}
+function sumOf(map) {
+  var s = { gmv: 0, preferred: 0, activated: 0, item19980: 0 };
+  Object.keys(map).forEach(function(k) {
+    s.gmv += map[k].gmv; s.preferred += map[k].preferred;
+    s.activated += map[k].activated; s.item19980 += map[k].item19980;
+  });
+  return s;
+}
+function progressColor(p) {
+  if (p >= 100) return "#22c55e";
+  if (p >= 70) return "#3b82f6";
+  if (p >= 40) return "#f59e0b";
+  return "#ef4444";
+}
+function todayCard(m, totals, hasTarget) {
+  return '<div class="card"><div class="label">当日 ' + m.name + '</div>' +
+    '<div class="value">' + m.fmt(totals[m.key] || 0) + '<small>' + m.unit + '</small></div></div>';
+}
+function monthCard(m, totals, target, show) {
+  var sum = totals[m.key] || 0;
+  var p = target > 0 ? sum / target * 100 : 0;
+  var c = progressColor(p);
+  var html = '<div class="card"><div class="label">' + m.name + '</div>';
+  if (!show) {
+    return html + '<div class="value">—</div><div class="progress-text"><span>底表中暂无该指标列</span></div></div>';
+  }
+  html += '<div class="value">' + m.fmt(sum) + '<small>' + m.unit + ' / ' + m.fmt(target) + m.unit + '</small></div>' +
+    '<div class="progress-bar"><div class="progress-fill" style="width:' + Math.min(p, 100).toFixed(1) + '%;background:' + c + '"></div></div>' +
+    '<div class="progress-text"><span style="color:' + c + ';font-weight:600">完成 ' + p.toFixed(1) + '%</span><span>目标 ' + m.fmt(target) + '</span></div></div>';
+  return html;
+}
+function regionTable(elId, regionOrder, map, showShare) {
+  var html = "<tr><th>区域</th>";
+  METRICS.forEach(function(m){ html += "<th>" + m.name + "(" + m.unit + ")</th>"; });
+  if (showShare) html += "<th>总GMV占比</th>";
+  html += "</tr>";
+  var total = { gmv: 0, preferred: 0, activated: 0, item19980: 0 };
+  regionOrder.forEach(function(g) {
+    var v = map[g] || { gmv: 0, preferred: 0, activated: 0, item19980: 0 };
+    html += "<tr><td>" + g + "</td>";
+    METRICS.forEach(function(m) {
+      total[m.key] += v[m.key] || 0;
+      html += "<td>" + m.fmt(v[m.key] || 0) + "</td>";
+    });
+    if (showShare) html += "<td>" + (total.gmv > 0 ? ((v.gmv / sumOf(map).gmv) * 100).toFixed(1) : "0") + "%</td>";
+    html += "</tr>";
+  });
+  var s = sumOf(map);
+  html += "<tr class='total'><td>全区合计</td>";
+  METRICS.forEach(function(m){ html += "<td>" + m.fmt(s[m.key]) + "</td>"; });
+  if (showShare) html += "<td>100%</td>";
+  html += "</tr>";
+  document.getElementById(elId).innerHTML = html;
+}
+
+var DATA = null;
+var FILE = "11月份总.xlsx";
+fetch(FILE + "?ts=" + Date.now())
+  .then(function(res) { if (!res.ok) throw new Error("找不到 " + FILE); return res.arrayBuffer(); })
+  .then(function(buf) {
+    var wb = XLSX.read(buf, { type: "array" });
+    var targets = parseTargets(wb) || { regions: [], has19980: false };
+    var regionOrder = targets.regions.map(function(r){ return r.name; });
+
+    // 日达成工作表（可多个，取日期最新的为“当日”）
+    var daySheets = wb.SheetNames
+      .filter(function(n){ return n.indexOf("日达成") >= 0 && sheetDate(n); })
+      .map(function(n){ return { name: n, date: sheetDate(n) }; })
+      .sort(function(a, b){ return (a.date.m - b.date.m) || (a.date.d - b.date.d); });
+    if (!daySheets.length) throw new Error("未找到「日达成」工作表");
+    var latest = daySheets[daySheets.length - 1];
+    var dailyOrgs = parseDetail(wb, latest.name) || [];
+    var dailyMap = byRegion(dailyOrgs, regionOrder);
+    var dailyTotals = sumOf(dailyMap);
+
+    // 月累计表
+    var accName = wb.SheetNames.find(function(n){ return n.indexOf("累计") >= 0; });
+    var accOrgs = accName ? (parseDetail(wb, accName) || []) : [];
+    var accMap = byRegion(accOrgs, regionOrder);
+    var accTotals = sumOf(accMap);
+
+    // 目标
+    var tgt = { gmv: 0, preferred: 0, activated: 0, item19980: 0 };
+    targets.regions.forEach(function(r) {
+      tgt.gmv += r.gmv; tgt.preferred += r.preferred; tgt.activated += r.activated;
+      if (r.item19980 != null) tgt.item19980 += r.item19980;
+    });
+    var has19980 = targets.has19980 ||
+      accOrgs.some(function(o){ return o.item19980 !== 0; }) ||
+      dailyOrgs.some(function(o){ return o.item19980 !== 0; });
+
+    document.getElementById("loading").style.display = "none";
+    document.getElementById("content").style.display = "";
+    var dateStr = latest.date.m + "月" + latest.date.d + "日";
+    document.getElementById("updateInfo").textContent = "数据来源：" + FILE + "（更新于 " + dateStr + "）";
+    document.getElementById("todayDate").textContent = dateStr;
+    document.getElementById("todayDate2").textContent = dateStr;
+
+    document.getElementById("todayCards").innerHTML = METRICS.map(function(m){ return todayCard(m, dailyTotals); }).join("");
+    document.getElementById("monthCards").innerHTML = METRICS.map(function(m) {
+      var show = m.key !== "item19980" || has19980;
+      return monthCard(m, accTotals, tgt[m.key], show);
+    }).join("");
+    regionTable("regionTodayTable", regionOrder, dailyMap, false);
+    regionTable("regionMonthTable", regionOrder, accMap, true);
+
+    // 分区GMV柱状图（当月累计，总GMV+优选品GMV）
+    var chart = echarts.init(document.getElementById("regionGmv"));
+    chart.setOption({
+      tooltip: { trigger: "axis", valueFormatter: function(v){ return Number(v).toLocaleString("zh-CN") + " 元"; } },
+      legend: { data: ["总GMV", "优选品GMV"], textStyle: { color: "#8a97ad" }, top: 0 },
+      grid: { left: 80, right: 24, top: 36, bottom: 30 },
+      xAxis: { type: "category", data: regionOrder, axisLine: { lineStyle: { color: "#3a4a68" } }, axisLabel: { color: "#8a97ad", interval: 0, rotate: 30 } },
+      yAxis: { type: "value", splitLine: { lineStyle: { color: "#26324a" } }, axisLabel: { color: "#8a97ad", formatter: function(v){ return v >= 10000 ? (v/10000) + "万" : v; } } },
+      series: [
+        { name: "总GMV", type: "bar", data: regionOrder.map(function(g){ return Math.round((accMap[g] || {}).gmv || 0); }), itemStyle: { color: "#3b82f6", borderRadius: [4,4,0,0] } },
+        { name: "优选品GMV", type: "bar", data: regionOrder.map(function(g){ return Math.round((accMap[g] || {}).preferred || 0); }), itemStyle: { color: "#22c55e", borderRadius: [4,4,0,0] } }
+      ]
+    });
+
+    // 日趋势（多个日达成表时）
+    if (daySheets.length > 1) {
+      var days = daySheets.map(function(s) {
+        var orgs = parseDetail(wb, s.name) || [];
+        var t = sumOf(byRegion(orgs, regionOrder));
+        return { label: s.date.m + "." + s.date.d, gmv: t.gmv, preferred: t.preferred, activated: t.activated, item19980: t.item19980 };
+      });
+      var tc = echarts.init(document.getElementById("trendChart"));
+      tc.setOption({
+        tooltip: { trigger: "axis" },
+        legend: { data: ["当日总GMV", "当日优选品GMV", "当日新增激活分享官"], textStyle: { color: "#8a97ad" }, top: 0 },
+        grid: { left: 80, right: 24, top: 36, bottom: 30 },
+        xAxis: { type: "category", data: days.map(function(d){ return d.label; }), axisLine: { lineStyle: { color: "#3a4a68" } }, axisLabel: { color: "#8a97ad" } },
+        yAxis: [
+          { type: "value", name: "GMV", splitLine: { lineStyle: { color: "#26324a" } }, axisLabel: { color: "#8a97ad", formatter: function(v){ return v >= 10000 ? (v/10000) + "万" : v; } } },
+          { type: "value", name: "人数", splitLine: { show: false }, axisLabel: { color: "#8a97ad" } }
+        ],
+        series: [
+          { name: "当日总GMV", type: "bar", data: days.map(function(d){ return Math.round(d.gmv); }), itemStyle: { color: "#3b82f6", borderRadius: [4,4,0,0] } },
+          { name: "当日优选品GMV", type: "bar", data: days.map(function(d){ return Math.round(d.preferred); }), itemStyle: { color: "#22c55e", borderRadius: [4,4,0,0] } },
+          { name: "当日新增激活分享官", type: "line", yAxisIndex: 1, smooth: true, data: days.map(function(d){ return d.activated; }), itemStyle: { color: "#f59e0b" } }
+        ]
+      });
+    } else {
+      document.getElementById("trendChart").parentNode.style.display = "none";
+    }
+
+    // TOP10 会客厅（当月累计按总GMV）
+    var top = accOrgs.slice().sort(function(a, b){ return b.gmv - a.gmv; }).slice(0, 10);
+    var html = "<tr><th>排名</th><th>会客厅</th><th>大区</th><th>总GMV(元)</th><th>优选品GMV(元)</th><th>新增激活分享官(人)</th></tr>";
+    top.forEach(function(o, i) {
+      html += "<tr><td>" + (i + 1) + "</td><td>" + o.org + "</td><td>" + (o.region || "-") + "</td><td>" + o.gmv.toLocaleString("zh-CN", {maximumFractionDigits: 2}) + "</td><td>" + o.preferred.toLocaleString("zh-CN", {maximumFractionDigits: 2}) + "</td><td>" + o.activated + "</td></tr>";
+    });
+    document.getElementById("topTable").innerHTML = html;
+  })
+  .catch(function(e) {
+    document.getElementById("loading").innerHTML = '<span class="err">数据加载失败：' + e.message + '。请确认 Excel 文件已上传且工作表结构未变。</span>';
+  });
+window.addEventListener("resize", function() {
+  (echarts.instances || []).forEach(function(c){ c.resize(); });
+});
+</script>
+</body>
+</html>
