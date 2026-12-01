@@ -87,7 +87,7 @@
         <select id="dateSelect" onchange="renderDaily()"></select>
       </div>
 
-      <div class="section-title">当日情况 · 全区合计（<span id="todayDate"></span>）</div>
+      <div class="section-title">当日情况 · 全区合计（<span id="todayDate"></span>）· 日目标按月目标÷<span id="daysInMonthLabel"></span>天拆解</div>
       <div class="grid4" id="todayCards"></div>
 
       <div class="section-title">当日分区情况（<span id="todayDate2"></span>）</div>
@@ -232,8 +232,18 @@ function progressColor(p) {
   return "#e05656";
 }
 function todayCard(m, totals) {
-  return '<div class="card"><div class="label">当日 ' + m.name + '</div>' +
-    '<div class="value">' + m.fmt(totals[m.key] || 0) + '<small>' + m.unit + '</small></div></div>';
+  var dt = DAILY_TGT[m.key] || 0;
+  var html = '<div class="card"><div class="label">当日 ' + m.name + '</div>' +
+    '<div class="value">' + m.fmt(totals[m.key] || 0) + '<small>' + m.unit + '</small></div>';
+  if (dt > 0) {
+    var p = totals[m.key] / dt * 100;
+    var c = progressColor(p);
+    html += '<div class="progress-bar"><div class="progress-fill" style="width:' + Math.min(p, 100).toFixed(1) + '%;background:' + c + '"></div></div>' +
+      '<div class="progress-text"><span style="color:' + c + ';font-weight:600">完成 ' + p.toFixed(1) + '%</span><span>日目标 ' + m.fmt(dt) + m.unit + '</span></div>';
+  } else {
+    html += '<div class="progress-text"><span>暂无目标，无法拆解日目标</span></div>';
+  }
+  return html + '</div>';
 }
 function monthCard(m, totals, target, show) {
   var sum = totals[m.key] || 0;
@@ -384,7 +394,7 @@ function switchTab(tab) {
   window.scrollTo(0, 0);
 }
 
-var DATA = null, DAILY = [], REGION_ORDER = [], TGT = null, ACC_ORGS = [], ACC_MAP = null, ACC_TOTALS = null, TREND_DAYS = [];
+var DATA = null, DAILY = [], REGION_ORDER = [], TGT = null, ACC_ORGS = [], ACC_MAP = null, ACC_TOTALS = null, TREND_DAYS = [], DAILY_TGT = {}, DAYS_IN_MONTH = 30;
 var FILE = "11月份总.xlsx";
 
 function renderDaily() {
@@ -393,6 +403,7 @@ function renderDaily() {
   var dateStr = day.date.m + "月" + day.date.d + "日";
   document.getElementById("todayDate").textContent = dateStr;
   document.getElementById("todayDate2").textContent = dateStr;
+  document.getElementById("daysInMonthLabel").textContent = DAYS_IN_MONTH;
   var map = byRegion(day.orgs, REGION_ORDER);
   var totals = sumOf(map);
   document.getElementById("todayCards").innerHTML = METRICS.map(function(m){ return todayCard(m, totals); }).join("");
@@ -425,6 +436,17 @@ fetch(FILE + "?ts=" + Date.now())
     ACC_ORGS = accName ? (parseDetail(wb, accName) || []) : [];
     ACC_MAP = byRegion(ACC_ORGS, REGION_ORDER);
     ACC_TOTALS = sumOf(ACC_MAP);
+
+    // 按月目标÷当月天数拆解日目标（天数按最新数据所在月份计算）
+    var monthOfData = DAILY[DAILY.length - 1].date.m;
+    var daysInMonth = new Date(new Date().getFullYear(), monthOfData, 0).getDate();
+    DAILY_TGT = {
+      gmv: Math.round((TGT.gmv || 0) / daysInMonth),
+      preferred: Math.round((TGT.preferred || 0) / daysInMonth),
+      activated: Math.ceil((TGT.activated || 0) / daysInMonth),
+      item19980: TGT.item19980 ? Math.ceil(TGT.item19980 / daysInMonth) : 0
+    };
+    DAYS_IN_MONTH = daysInMonth;
 
     var has19980 = targets.has19980 ||
       ACC_ORGS.some(function(o){ return o.item19980 !== 0; }) ||
