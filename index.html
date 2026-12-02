@@ -699,6 +699,18 @@ fetch(FILE + "?ts=" + Date.now())
   .catch(function(e) {
     document.getElementById("loading").innerHTML = '<span class="err">数据加载失败：' + e.message + '。请确认 Excel 文件已上传且工作表结构未变。</span>';
   });
+// ===== 管理员/观看者权限控制：观看者隐藏导入与推送功能 =====
+(function() {
+  var isAdmin = /[?&#]admin/.test(location.href);
+  if (!isAdmin) {
+    var bar = document.getElementById("importBar");
+    var panel = document.getElementById("importPanel");
+    if (bar) bar.style.display = "none";
+    if (panel) panel.style.display = "none";
+    window.pushToGithub = function() {};
+  }
+})();
+
 // ===== 数据导入与推送 =====
 var REPO = "Meu-yulu/revenue-dashboard";
 var DATA_FILE = "每日业绩.xlsx";
