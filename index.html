@@ -434,14 +434,34 @@ function regionBarChart(elId, regionOrder, map) {
   if (old) old.dispose();
   var chart = echarts.init(el);
   chart.setOption({
-    tooltip: { trigger: "axis", valueFormatter: function(v){ return Number(v).toLocaleString("zh-CN") + " 元"; } },
-    legend: { data: ["总GMV", "优选品GMV"], textStyle: { color: "#74857c" }, top: 0 },
-    grid: { left: 12, right: 24, top: 36, bottom: 12, containLabel: true },
+    tooltip: { trigger: "axis", formatter: function(params) {
+      var s = params[0].axisValue + "<br/>";
+      params.forEach(function(p) {
+        if (p.seriesName === "优选品占比") {
+          s += p.marker + " 优选品占比：" + (p.value == null ? "—" : p.value.toFixed(1) + "%") + "<br/>";
+        } else {
+          s += p.marker + " " + p.seriesName + "：" + Number(p.value || 0).toLocaleString("zh-CN") + " 元<br/>";
+        }
+      });
+      return s;
+    } },
+    legend: { data: ["总GMV", "优选品GMV", "优选品占比"], textStyle: { color: "#74857c" }, top: 0 },
+    grid: { left: 12, right: 12, top: 36, bottom: 12, containLabel: true },
     xAxis: { type: "category", data: regionOrder, axisTick: { alignWithLabel: true }, axisLine: { lineStyle: { color: "#c3d2c9" } }, axisLabel: { color: "#74857c", interval: 0, rotate: 0, fontSize: 11, formatter: regionNameFormatter } },
-    yAxis: { type: "value", splitLine: { lineStyle: { color: "#e5ede8" } }, axisLabel: { color: "#74857c", formatter: function(v){ return v >= 10000 ? (v/10000) + "万" : v; } } },
+    yAxis: [
+      { type: "value", name: "GMV", splitLine: { lineStyle: { color: "#e5ede8" } }, axisLabel: { color: "#74857c", formatter: function(v){ return v >= 10000 ? (v/10000) + "万" : v; } } },
+      { type: "value", name: "占比", min: 0, max: 100, splitLine: { show: false }, axisLabel: { color: "#74857c", formatter: "{value}%" } }
+    ],
     series: [
       { name: "总GMV", type: "bar", data: regionOrder.map(function(g){ return Math.round((map[g] || {}).gmv || 0); }), itemStyle: { color: "#109b64", borderRadius: [4,4,0,0] } },
-      { name: "优选品GMV", type: "bar", data: regionOrder.map(function(g){ return Math.round((map[g] || {}).preferred || 0); }), itemStyle: { color: "#8ed0b5", borderRadius: [4,4,0,0] } }
+      { name: "优选品GMV", type: "bar", data: regionOrder.map(function(g){ return Math.round((map[g] || {}).preferred || 0); }), itemStyle: { color: "#8ed0b5", borderRadius: [4,4,0,0] } },
+      { name: "优选品占比", type: "line", yAxisIndex: 1, smooth: true, symbol: "circle", symbolSize: 7,
+        label: { show: true, position: "top", color: "#0ea5a0", fontSize: 10, formatter: function(p){ return p.value == null ? "" : p.value.toFixed(0) + "%"; } },
+        lineStyle: { color: "#0ea5a0", width: 2 }, itemStyle: { color: "#0ea5a0" },
+        data: regionOrder.map(function(g) {
+          var m = map[g] || {};
+          return (m.gmv > 0) ? Number(((m.preferred || 0) / m.gmv * 100).toFixed(1)) : null;
+        }) }
     ]
   });
   return chart;
