@@ -456,8 +456,10 @@ function regionBarChart(elId, regionOrder, map) {
       { name: "总GMV", type: "bar", data: regionOrder.map(function(g){ return Math.round((map[g] || {}).gmv || 0); }), itemStyle: { color: "#109b64", borderRadius: [4,4,0,0] } },
       { name: "优选品GMV", type: "bar", data: regionOrder.map(function(g){ return Math.round((map[g] || {}).preferred || 0); }), itemStyle: { color: "#8ed0b5", borderRadius: [4,4,0,0] } },
       { name: "优选品占比", type: "line", yAxisIndex: 1, smooth: true, symbol: "circle", symbolSize: 7,
-        label: { show: true, position: "top", color: "#0ea5a0", fontSize: 10, formatter: function(p){ return p.value == null ? "" : p.value.toFixed(0) + "%"; } },
-        lineStyle: { color: "#0ea5a0", width: 2 }, itemStyle: { color: "#0ea5a0" },
+        label: { show: true, position: "top", distance: 6, color: "#0b5c43", fontSize: 10, fontWeight: 700,
+          backgroundColor: "rgba(255,255,255,.92)", borderColor: "#0ea5a0", borderWidth: 1, borderRadius: 3, padding: [2, 4],
+          formatter: function(p){ return p.value == null ? "" : p.value.toFixed(0) + "%"; } },
+        lineStyle: { color: "#0ea5a0", width: 2 }, itemStyle: { color: "#0ea5a0", borderColor: "#fff", borderWidth: 1.5 },
         data: regionOrder.map(function(g) {
           var m = map[g] || {};
           return (m.gmv > 0) ? Number(((m.preferred || 0) / m.gmv * 100).toFixed(1)) : null;
