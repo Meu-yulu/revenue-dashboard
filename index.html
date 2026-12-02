@@ -117,7 +117,12 @@
     </div>
 
     <div id="viewMonth" style="display:none">
-      <div class="section-title">当月累计完成进度 · 全区合计</div>
+      <div class="date-picker">
+        <label>选择月份：</label>
+        <select id="monthSelect" onchange="onMonthChange()"></select>
+      </div>
+
+      <div class="section-title"><span id="monthViewLabel">当月</span>累计完成进度 · 全区合计</div>
       <div class="grid4" id="monthCards"></div>
 
       <div class="section-title">当月分区完成进度</div>
@@ -391,10 +396,10 @@ function regionBarChart(elId, regionOrder, map) {
   return chart;
 }
 function drawMonthCharts() {
-  regionBarChart("regionGmv", REGION_ORDER, ACC_MAP);
+  regionBarChart("regionGmv", M_ORDER, M_ACC_MAP);
   var holder = document.getElementById("trendChart").parentNode;
   var title = holder.previousElementSibling;
-  if (TREND_DAYS.length > 1) {
+  if (M_TREND_DAYS.length > 1) {
     holder.style.display = ""; title.style.display = "";
     var el = document.getElementById("trendChart");
     var old = echarts.getInstanceByDom(el);
@@ -404,15 +409,15 @@ function drawMonthCharts() {
       tooltip: { trigger: "axis" },
       legend: { data: ["当日总GMV", "当日优选品GMV", "当日新增激活分享官"], textStyle: { color: "#74857c" }, top: 0 },
       grid: { left: 12, right: 24, top: 36, bottom: 12, containLabel: true },
-      xAxis: { type: "category", data: TREND_DAYS.map(function(d){ return d.label; }), axisTick: { alignWithLabel: true }, axisLine: { lineStyle: { color: "#c3d2c9" } }, axisLabel: { color: "#74857c" } },
+      xAxis: { type: "category", data: M_TREND_DAYS.map(function(d){ return d.label; }), axisTick: { alignWithLabel: true }, axisLine: { lineStyle: { color: "#c3d2c9" } }, axisLabel: { color: "#74857c" } },
       yAxis: [
         { type: "value", name: "GMV", splitLine: { lineStyle: { color: "#e5ede8" } }, axisLabel: { color: "#74857c", formatter: function(v){ return v >= 10000 ? (v/10000) + "万" : v; } } },
         { type: "value", name: "人数", splitLine: { show: false }, axisLabel: { color: "#74857c" } }
       ],
       series: [
-        { name: "当日总GMV", type: "bar", data: TREND_DAYS.map(function(d){ return Math.round(d.gmv); }), itemStyle: { color: "#109b64", borderRadius: [4,4,0,0] } },
-        { name: "当日优选品GMV", type: "bar", data: TREND_DAYS.map(function(d){ return Math.round(d.preferred); }), itemStyle: { color: "#8ed0b5", borderRadius: [4,4,0,0] } },
-        { name: "当日新增激活分享官", type: "line", yAxisIndex: 1, smooth: true, data: TREND_DAYS.map(function(d){ return d.activated; }), itemStyle: { color: "#0ea5a0" } }
+        { name: "当日总GMV", type: "bar", data: M_TREND_DAYS.map(function(d){ return Math.round(d.gmv); }), itemStyle: { color: "#109b64", borderRadius: [4,4,0,0] } },
+        { name: "当日优选品GMV", type: "bar", data: M_TREND_DAYS.map(function(d){ return Math.round(d.preferred); }), itemStyle: { color: "#8ed0b5", borderRadius: [4,4,0,0] } },
+        { name: "当日新增激活分享官", type: "line", yAxisIndex: 1, smooth: true, data: M_TREND_DAYS.map(function(d){ return d.activated; }), itemStyle: { color: "#0ea5a0" } }
       ]
     });
   } else {
@@ -439,7 +444,85 @@ function switchTab(tab) {
 }
 
 var DATA = null, DAILY = [], REGION_ORDER = [], TGT = null, ACC_ORGS = [], ACC_MAP = null, ACC_TOTALS = null, TREND_DAYS = [], DAILY_TGT = {}, DAYS_IN_MONTH = 30, RT = {}, RT_DAILY = {};
+var M_ORDER = [], M_ACC_MAP = {}, M_TREND_DAYS = [], CUR_WB = null, MONTH_CACHE = {};
 var FILE = "每日业绩.xlsx";
+
+// ===== 月度视图渲染与历史月份筛选 =====
+var CURRENT_LABEL = "当月";
+function renderMonthView(wb, label) {
+  var targets = parseTargets(wb) || { regions: [], has19980: false };
+  var order = targets.regions.map(function(r){ return r.name; });
+  var tgtTotals = { gmv: 0, preferred: 0, activated: 0, item19980: 0 };
+  var rt = {};
+  targets.regions.forEach(function(r) {
+    rt[r.name] = r;
+    tgtTotals.gmv += r.gmv; tgtTotals.preferred += r.preferred; tgtTotals.activated += r.activated;
+  });
+  var accName = wb.SheetNames.find(function(n){ return n.indexOf("累计") >= 0; });
+  var accOrgs = accName ? (parseDetail(wb, accName) || []) : [];
+  var accMap = byRegion(accOrgs, order);
+  var accTotals = sumOf(accMap);
+  var daySheets = wb.SheetNames
+    .filter(function(n){ return n.indexOf("日达成") >= 0 && sheetDate(n); })
+    .map(function(n){ return { name: n, date: sheetDate(n) }; })
+    .sort(function(a, b){ return (a.date.m - b.date.m) || (a.date.d - b.date.d); });
+  var dayOrgsAll = daySheets.map(function(s){ return parseDetail(wb, s.name) || []; });
+  var has19980 = targets.has19980 ||
+    accOrgs.some(function(o){ return o.item19980 !== 0; }) ||
+    dayOrgsAll.some(function(orgs){ return orgs.some(function(o){ return o.item19980 !== 0; }); });
+  M_TREND_DAYS = daySheets.map(function(s) {
+    var t = sumOf(byRegion(parseDetail(wb, s.name) || [], order));
+    return { label: s.date.m + "." + s.date.d, gmv: t.gmv, preferred: t.preferred, activated: t.activated };
+  });
+  M_ORDER = order; M_ACC_MAP = accMap;
+  CURRENT_LABEL = label;
+  document.getElementById("monthViewLabel").textContent = label;
+  document.getElementById("monthCards").innerHTML = METRICS.map(function(m) {
+    var show = m.key !== "item19980" || has19980;
+    return monthCard(m, accTotals, tgtTotals[m.key], show);
+  }).join("");
+  regionProgressTable("regionMonthTable", order, rt, accMap, true);
+  orgTable("topTable", accOrgs);
+  if (document.getElementById("viewMonth").style.display !== "none") drawMonthCharts();
+}
+function monthFileLabel(name) {
+  var m = name.match(/(\d{4})-(\d{1,2})\.xlsx/i);
+  return m ? m[1] + "年" + Number(m[2]) + "月" : name.replace(/\.xlsx$/i, "");
+}
+function initMonthPicker() {
+  var sel = document.getElementById("monthSelect");
+  if (!sel || sel.options.length) return;
+  var opt = document.createElement("option");
+  opt.value = "__current__"; opt.textContent = "当月（最新）";
+  sel.appendChild(opt);
+  fetch("https://api.github.com/repos/Meu-yulu/revenue-dashboard/contents")
+    .then(function(r){ return r.ok ? r.json() : []; })
+    .then(function(list) {
+      if (!Array.isArray(list)) return;
+      list.map(function(f){ return f.name; })
+        .filter(function(n){ return /^\d{4}-\d{1,2}\.xlsx$/i.test(n); })
+        .sort().reverse()
+        .forEach(function(n) {
+          var o = document.createElement("option");
+          o.value = n; o.textContent = monthFileLabel(n);
+          sel.appendChild(o);
+        });
+    }).catch(function(){});
+}
+function onMonthChange() {
+  var v = document.getElementById("monthSelect").value;
+  if (v === "__current__") { renderMonthView(CUR_WB, "当月"); return; }
+  if (MONTH_CACHE[v]) { renderMonthView(MONTH_CACHE[v], monthFileLabel(v)); return; }
+  document.getElementById("monthViewLabel").textContent = "加载中…";
+  fetch(v + "?ts=" + Date.now())
+    .then(function(r){ if (!r.ok) throw new Error("load fail"); return r.arrayBuffer(); })
+    .then(function(buf) {
+      var wb = XLSX.read(buf, { type: "array" });
+      MONTH_CACHE[v] = wb;
+      renderMonthView(wb, monthFileLabel(v));
+    })
+    .catch(function(){ renderMonthView(CUR_WB, "当月"); });
+}
 
 function renderDaily() {
   var idx = Number(document.getElementById("dateSelect").value);
@@ -525,19 +608,10 @@ fetch(FILE + "?ts=" + Date.now())
     sel.value = String(DAILY.length - 1);
     renderDaily();
 
-    // 当月总看板
-    document.getElementById("monthCards").innerHTML = METRICS.map(function(m) {
-      var show = m.key !== "item19980" || has19980;
-      return monthCard(m, ACC_TOTALS, TGT[m.key], show);
-    }).join("");
-    regionProgressTable("regionMonthTable", REGION_ORDER, RT, ACC_MAP, true);
-
-    // 月视图图表延后到切页签时绘制（隐藏容器尺寸为0会导致图表空白）
-    TREND_DAYS = DAILY.map(function(s) {
-      var t = sumOf(byRegion(s.orgs, REGION_ORDER));
-      return { label: s.date.m + "." + s.date.d, gmv: t.gmv, preferred: t.preferred, activated: t.activated };
-    });
-    orgTable("topTable", ACC_ORGS);
+    // 月度总看板（含历史月份筛选支持）
+    CUR_WB = wb;
+    renderMonthView(wb, "当月");
+    initMonthPicker();
   })
   .catch(function(e) {
     document.getElementById("loading").innerHTML = '<span class="err">数据加载失败：' + e.message + '。请确认 Excel 文件已上传且工作表结构未变。</span>';
