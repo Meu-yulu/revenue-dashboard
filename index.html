@@ -73,6 +73,36 @@
     border-radius: 16px; cursor: pointer;
   }
   .toggle-btn:hover { background: #dcefe6; }
+  #importBar {
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+    background: var(--deep); color: #fff; border-radius: 10px;
+    padding: 10px 16px; margin-bottom: 16px; font-size: 13px;
+  }
+  #importBar button {
+    background: #fff; color: var(--deep); border: none; border-radius: 8px;
+    padding: 8px 18px; font-size: 14px; font-weight: 600; cursor: pointer;
+  }
+  #importBar button:hover { background: #e6f4ee; }
+  #importPanel {
+    background: var(--card); border: 1px solid var(--card-border); border-radius: 10px;
+    padding: 14px 16px; margin-bottom: 16px; font-size: 13px; box-shadow: 0 2px 8px rgba(15,60,40,.06);
+  }
+  #importPanel .row { margin: 10px 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  #importPanel input[type="file"] { font-size: 13px; }
+  #importPanel input[type="password"] {
+    flex: 1; min-width: 200px; border: 1px solid var(--card-border); border-radius: 6px;
+    padding: 7px 10px; font-size: 13px;
+  }
+  #importPanel .primary {
+    background: var(--accent); color: #fff; border: none; border-radius: 8px;
+    padding: 9px 20px; font-size: 14px; font-weight: 600; cursor: pointer;
+  }
+  #importPanel .primary:disabled { background: #9fc9b6; cursor: not-allowed; }
+  #importPanel .hint { color: var(--muted); font-size: 12px; }
+  #importStatus { margin-top: 8px; font-size: 13px; }
+  #importStatus.ok { color: var(--green); font-weight: 600; }
+  #importStatus.bad { color: var(--red); font-weight: 600; }
+  .preview-box { background: #f4f8f5; border-radius: 8px; padding: 10px 12px; margin-top: 8px; line-height: 1.7; }
   @media (max-width: 640px) { .table-scroll { max-height: 60vh; } }
   .loading { text-align: center; color: var(--muted); padding: 60px 0; font-size: 14px; }
   .err { color: var(--red); }
@@ -85,6 +115,27 @@
     <h1>公司营收进度看板</h1>
     <div class="update" id="updateInfo">正在加载数据…</div>
   </header>
+
+  <div id="importBar">
+    <span>每日更新：导入新的业绩 Excel 即可自动刷新全部指标</span>
+    <button onclick="toggleImportPanel()">📥 导入数据 Excel</button>
+  </div>
+
+  <div id="importPanel" style="display:none">
+    <div class="row">
+      <input type="file" id="fileInput" accept=".xlsx,.xls">
+    </div>
+    <div class="row">
+      <span class="hint">GitHub Token（仅需首次填写，保存在你自己浏览器中，不会展示给其他访客）：</span>
+    </div>
+    <div class="row">
+      <input type="password" id="tokenInput" placeholder="粘贴 GitHub Token（需要该仓库的 Contents 写权限）">
+      <button class="primary" id="pushBtn" onclick="pushToGithub()" disabled>推送到 GitHub（更新线上看板）</button>
+    </div>
+    <div class="row"><span class="hint">Token 获取：GitHub → Settings → Developer settings → Personal access tokens → Fine-grained tokens → 生成时仅勾选 revenue-dashboard 仓库的 Contents: Read and write 权限。</span></div>
+    <div id="importPreview"></div>
+    <div id="importStatus"></div>
+  </div>
 
   <div class="tabs">
     <div class="tab active" id="tabDaily" onclick="switchTab('daily')">每日看板</div>
@@ -626,6 +677,110 @@ fetch(FILE + "?ts=" + Date.now())
   .catch(function(e) {
     document.getElementById("loading").innerHTML = '<span class="err">数据加载失败：' + e.message + '。请确认 Excel 文件已上传且工作表结构未变。</span>';
   });
+// ===== 数据导入与推送 =====
+var REPO = "Meu-yulu/revenue-dashboard";
+var DATA_FILE = "每日业绩.xlsx";
+var IMPORT_FILE = null, IMPORT_WB = null;
+
+function toggleImportPanel() {
+  var p = document.getElementById("importPanel");
+  p.style.display = p.style.display === "none" ? "" : "none";
+  var saved = localStorage.getItem("gh_token");
+  if (saved) document.getElementById("tokenInput").placeholder = "已保存 Token（" + saved.slice(0, 4) + "…），可直接推送；如需更换请重新粘贴";
+}
+
+document.getElementById("fileInput").addEventListener("change", function(e) {
+  var f = e.target.files[0];
+  if (!f) return;
+  IMPORT_FILE = f;
+  var st = document.getElementById("importStatus");
+  st.textContent = ""; st.className = "";
+  var reader = new FileReader();
+  reader.onload = function(ev) {
+    try {
+      IMPORT_WB = XLSX.read(new Uint8Array(ev.target.result), { type: "array" });
+      var daySheets = IMPORT_WB.SheetNames.filter(function(n){ return n.indexOf("日达成") >= 0 && sheetDate(n); });
+      var accName = IMPORT_WB.SheetNames.find(function(n){ return n.indexOf("累计") >= 0; });
+      var tgtName = IMPORT_WB.SheetNames.find(function(n){ return n.indexOf("目标") >= 0; });
+      var summary = '<div class="preview-box">已解析：<b>' + f.name + '</b>（' + (f.size/1024).toFixed(0) + ' KB）<br>' +
+        '工作表：' + IMPORT_WB.SheetNames.join("、") + '<br>' +
+        '目标表：' + (tgtName ? "✓" : "✗ 未找到") + ' ／ 累计表：' + (accName ? "✓" : "✗ 未找到") +
+        ' ／ 日达成表：' + (daySheets.length ? daySheets.length + " 天" : "✗ 未找到");
+      if (daySheets.length) {
+        var last = daySheets.map(sheetDate).sort(function(a,b){ return (a.m-b.m)||(a.d-b.d); }).pop();
+        summary += '（最新 ' + last.m + "月" + last.d + "日）";
+      }
+      summary += '</div>';
+      document.getElementById("importPreview").innerHTML = summary;
+      var ok = tgtName && accName && daySheets.length;
+      document.getElementById("pushBtn").disabled = !ok;
+      if (!ok) { st.textContent = "文件结构不完整，无法推送"; st.className = "bad"; }
+      else { st.textContent = "解析成功，可推送"; st.className = "ok"; }
+    } catch (err) {
+      IMPORT_WB = null;
+      document.getElementById("importPreview").innerHTML = "";
+      document.getElementById("pushBtn").disabled = true;
+      st.textContent = "文件解析失败：" + err.message; st.className = "bad";
+    }
+  };
+  reader.readAsArrayBuffer(f);
+});
+
+function u8ToB64(u8) {
+  var s = "", CH = 0x8000;
+  for (var i = 0; i < u8.length; i += CH) {
+    s += String.fromCharCode.apply(null, u8.subarray(i, i + CH));
+  }
+  return btoa(s);
+}
+function ghHeaders(token) {
+  return { "Authorization": "Bearer " + token, "Accept": "application/vnd.github+json" };
+}
+function importStatus(text, cls) {
+  var st = document.getElementById("importStatus");
+  st.textContent = text; st.className = cls || "";
+}
+
+function pushToGithub() {
+  if (!IMPORT_FILE || !IMPORT_WB) return;
+  var token = (document.getElementById("tokenInput").value || "").trim() || localStorage.getItem("gh_token");
+  if (!token) { importStatus("请先粘贴 GitHub Token", "bad"); return; }
+  var btn = document.getElementById("pushBtn");
+  btn.disabled = true;
+  importStatus("正在获取远端文件信息…");
+  fetch("https://api.github.com/repos/" + REPO + "/contents/" + encodeURIComponent(DATA_FILE), { headers: ghHeaders(token) })
+    .then(function(r) {
+      if (r.status === 401 || r.status === 403) throw new Error("Token 无效或无该仓库写权限，请重新生成并粘贴");
+      if (r.status === 404) return null;
+      if (!r.ok) throw new Error("读取远端失败（" + r.status + "），请稍后重试");
+      return r.json();
+    })
+    .then(function(meta) {
+      importStatus("正在上传新数据…");
+      return IMPORT_FILE.arrayBuffer().then(function(buf) {
+        var body = {
+          message: "每日数据更新 " + new Date().toLocaleString("zh-CN", { hour12: false }),
+          content: u8ToB64(new Uint8Array(buf))
+        };
+        if (meta && meta.sha) body.sha = meta.sha;
+        return fetch("https://api.github.com/repos/" + REPO + "/contents/" + encodeURIComponent(DATA_FILE), {
+          method: "PUT", headers: ghHeaders(token), body: JSON.stringify(body)
+        });
+      });
+    })
+    .then(function(r) {
+      if (r.status === 401 || r.status === 403) throw new Error("Token 无效或无写权限");
+      if (!r.ok) return r.json().then(function(j){ throw new Error("推送失败（" + r.status + "）：" + (j.message || "")); });
+      localStorage.setItem("gh_token", token);
+      importStatus("✓ 推送成功！看板将在约 1 分钟后自动更新，正在刷新页面…", "ok");
+      setTimeout(function(){ location.reload(); }, 2000);
+    })
+    .catch(function(e) {
+      importStatus(e.message || "推送失败，请重试", "bad");
+      btn.disabled = false;
+    });
+}
+
 window.addEventListener("resize", function() {
   (echarts.instances || []).forEach(function(c){ c.resize(); });
 });
