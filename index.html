@@ -103,7 +103,7 @@
   #importStatus.ok { color: var(--green); font-weight: 600; }
   #importStatus.bad { color: var(--red); font-weight: 600; }
   .preview-box { background: #f4f8f5; border-radius: 8px; padding: 10px 12px; margin-top: 8px; line-height: 1.7; }
-  @media (max-width: 640px) { .table-scroll { max-height: 60vh; } }
+  @media (max-width: 640px) { .table-scroll { max-height: 60vh; } .card > div[style*="overflow-x"] > table, .table-scroll > table { min-width: 620px; } }
   .loading { text-align: center; color: var(--muted); padding: 60px 0; font-size: 14px; }
   .err { color: var(--red); }
   @media (max-width: 640px) { body { padding: 12px; } .card .value { font-size: 24px; } }
@@ -293,7 +293,8 @@ function byRegion(orgs, regionOrder) {
   orgs.forEach(function(o) {
     var g = o.region || "未分区";
     if (!map[g]) map[g] = { gmv: 0, preferred: 0, activated: 0, item19980: 0 };
-        // 标准会客厅口径：名称含“卫星”的组织不计入总GMV、优选品GMV、新增激活分享官、19980完成个数
+    // 总业绩只统计标准会客厅：名称含“卫星”的不计入总GMV（其余指标不变）
+    // 标准会客厅口径：名称含“卫星”的组织不计入总GMV、优选品GMV、新增激活分享官、19980完成个数
     var std = !/卫星/.test(o.org);
     map[g].gmv += std ? o.gmv : 0;
     map[g].preferred += std ? o.preferred : 0;
@@ -450,8 +451,8 @@ function regionBarChart(elId, regionOrder, map) {
       });
       return s;
     } },
-    legend: { data: ["总GMV", "优选品GMV", "优选品占比"], textStyle: { color: "#74857c" }, top: 0 },
-    grid: { left: 12, right: 12, top: 36, bottom: 12, containLabel: true },
+    legend: { data: ["总GMV", "优选品GMV", "优选品占比"], type: "scroll", textStyle: { color: "#74857c", fontSize: 11 }, top: 0, itemGap: 10, padding: [0, 8, 0, 8] },
+    grid: { left: 12, right: 16, top: 60, bottom: 12, containLabel: true },
     xAxis: { type: "category", data: regionOrder, axisTick: { alignWithLabel: true }, axisLine: { lineStyle: { color: "#c3d2c9" } }, axisLabel: { color: "#74857c", interval: 0, rotate: 0, fontSize: 11, formatter: regionNameFormatter } },
     yAxis: [
       { type: "value", name: "GMV", splitLine: { lineStyle: { color: "#e5ede8" } }, axisLabel: { color: "#74857c", formatter: function(v){ return v >= 10000 ? (v/10000) + "万" : v; } } },
@@ -485,8 +486,8 @@ function drawMonthCharts() {
     var tc = echarts.init(el);
     tc.setOption({
       tooltip: { trigger: "axis" },
-      legend: { data: ["当日总GMV", "当日优选品GMV", "当日新增激活分享官"], textStyle: { color: "#74857c" }, top: 0 },
-      grid: { left: 12, right: 24, top: 36, bottom: 12, containLabel: true },
+      legend: { data: ["当日总GMV", "当日优选品GMV", "当日新增激活分享官"], type: "scroll", textStyle: { color: "#74857c", fontSize: 11 }, top: 0, itemGap: 10, padding: [0, 8, 0, 8] },
+      grid: { left: 12, right: 24, top: 60, bottom: 12, containLabel: true },
       xAxis: { type: "category", data: M_TREND_DAYS.map(function(d){ return d.label; }), axisTick: { alignWithLabel: true }, axisLine: { lineStyle: { color: "#c3d2c9" } }, axisLabel: { color: "#74857c" } },
       yAxis: [
         { type: "value", name: "GMV", splitLine: { lineStyle: { color: "#e5ede8" } }, axisLabel: { color: "#74857c", formatter: function(v){ return v >= 10000 ? (v/10000) + "万" : v; } } },
