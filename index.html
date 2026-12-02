@@ -292,7 +292,8 @@ function byRegion(orgs, regionOrder) {
   orgs.forEach(function(o) {
     var g = o.region || "未分区";
     if (!map[g]) map[g] = { gmv: 0, preferred: 0, activated: 0, item19980: 0 };
-    map[g].gmv += o.gmv; map[g].preferred += o.preferred;
+    // 总业绩只统计标准会客厅：名称含“卫星”的不计入总GMV（其余指标不变）
+    map[g].gmv += /卫星/.test(o.org) ? 0 : o.gmv; map[g].preferred += o.preferred;
     map[g].activated += o.activated; map[g].item19980 += o.item19980;
   });
   return map;
