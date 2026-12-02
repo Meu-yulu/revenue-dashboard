@@ -495,19 +495,29 @@ function initMonthPicker() {
   var opt = document.createElement("option");
   opt.value = "__current__"; opt.textContent = "当月（最新）";
   sel.appendChild(opt);
-  fetch("https://api.github.com/repos/Meu-yulu/revenue-dashboard/contents")
-    .then(function(r){ return r.ok ? r.json() : []; })
-    .then(function(list) {
-      if (!Array.isArray(list)) return;
-      list.map(function(f){ return f.name; })
-        .filter(function(n){ return /^\d{4}-\d{1,2}\.xlsx$/i.test(n); })
-        .sort().reverse()
-        .forEach(function(n) {
-          var o = document.createElement("option");
-          o.value = n; o.textContent = monthFileLabel(n);
-          sel.appendChild(o);
-        });
-    }).catch(function(){});
+  // 优先读仓库清单 months.json（["2026-11.xlsx", ...]），失败再退回 GitHub API
+  fetch("months.json?ts=" + Date.now())
+    .then(function(r){ if (!r.ok) throw 0; return r.json(); })
+    .then(function(names) {
+      addMonthOptions(sel, Array.isArray(names) ? names : []);
+    })
+    .catch(function() {
+      fetch("https://api.github.com/repos/Meu-yulu/revenue-dashboard/contents")
+        .then(function(r){ return r.ok ? r.json() : []; })
+        .then(function(list) {
+          if (!Array.isArray(list)) return;
+          addMonthOptions(sel, list.map(function(f){ return f.name; }));
+        }).catch(function(){});
+    });
+}
+function addMonthOptions(sel, names) {
+  names.filter(function(n){ return /^\d{4}-\d{1,2}\.xlsx$/i.test(n); })
+    .sort().reverse()
+    .forEach(function(n) {
+      var o = document.createElement("option");
+      o.value = n; o.textContent = monthFileLabel(n);
+      sel.appendChild(o);
+    });
 }
 function onMonthChange() {
   var v = document.getElementById("monthSelect").value;
