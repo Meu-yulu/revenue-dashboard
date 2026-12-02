@@ -114,6 +114,7 @@
   <header>
     <h1>公司营收进度看板</h1>
     <div class="update" id="updateInfo">正在加载数据…</div>
+    <div class="update" style="color:#8a9a90;font-size:12px">📊 统计口径：总GMV、优选品GMV、新增激活分享官、19980完成个数仅统计标准会客厅（名称不含“卫星”），卫星会客厅不计入汇总；明细表中仍列出全部会客厅。</div>
   </header>
 
   <div id="importBar">
@@ -292,9 +293,12 @@ function byRegion(orgs, regionOrder) {
   orgs.forEach(function(o) {
     var g = o.region || "未分区";
     if (!map[g]) map[g] = { gmv: 0, preferred: 0, activated: 0, item19980: 0 };
-    // 总业绩只统计标准会客厅：名称含“卫星”的不计入总GMV（其余指标不变）
-    map[g].gmv += /卫星/.test(o.org) ? 0 : o.gmv; map[g].preferred += o.preferred;
-    map[g].activated += o.activated; map[g].item19980 += o.item19980;
+        // 标准会客厅口径：名称含“卫星”的组织不计入总GMV、优选品GMV、新增激活分享官、19980完成个数
+    var std = !/卫星/.test(o.org);
+    map[g].gmv += std ? o.gmv : 0;
+    map[g].preferred += std ? o.preferred : 0;
+    map[g].activated += std ? o.activated : 0;
+    map[g].item19980 += std ? o.item19980 : 0;
   });
   return map;
 }
