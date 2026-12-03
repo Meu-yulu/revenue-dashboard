@@ -237,8 +237,8 @@ window.__libFail = function() {
 
 <script>
 var METRICS = [
-  { key: "gmv",       name: "总GMV",          unit: "元", fmt: function(v){ return v.toLocaleString("zh-CN", {maximumFractionDigits: 0}); } },
-  { key: "preferred", name: "优选品GMV",      unit: "元", fmt: function(v){ return v.toLocaleString("zh-CN", {maximumFractionDigits: 0}); } },
+  { key: "gmv",       name: "总GMV",          unit: "元", fmt: function(v){ return v.toLocaleString("zh-CN", {minimumFractionDigits: 2, maximumFractionDigits: 2}); } },
+  { key: "preferred", name: "优选品GMV",      unit: "元", fmt: function(v){ return v.toLocaleString("zh-CN", {minimumFractionDigits: 2, maximumFractionDigits: 2}); } },
   { key: "activated", name: "新增激活分享官",  unit: "人", fmt: function(v){ return v.toLocaleString("zh-CN"); } },
   { key: "item19980", name: "19980完成个数",   unit: "个", fmt: function(v){ return v.toLocaleString("zh-CN"); } }
 ];
