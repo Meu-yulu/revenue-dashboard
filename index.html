@@ -114,7 +114,7 @@
   <header>
     <h1>公司营收进度看板</h1>
     <div class="update" id="updateInfo">正在加载数据…</div>
-    <div class="update" style="color:#8a9a90;font-size:12px">📊 统计口径：总GMV、优选品GMV、新增激活分享官、19980完成个数仅统计标准会客厅（名称不含“卫星”），卫星会客厅不计入汇总；明细表中仍列出全部会客厅。</div>
+    <div class="update" style="color:#8a9a90;font-size:12px">📊 统计口径：<b>会客厅体系</b> = 标准会客厅 + 已挂靠卫星；<b>总平台</b> = 会客厅体系 + 非会客厅（未挂靠卫星）；<b>各大区业绩</b> = 该区标准会客厅 + 该区未挂靠卫星（已挂靠卫星计入其所属会客厅，不重复计算）。明细表中列出全部会客厅。</div>
   </header>
 
   <div id="importBar">
@@ -174,8 +174,11 @@
         <select id="monthSelect" onchange="onMonthChange()"></select>
       </div>
 
-      <div class="section-title"><span id="monthViewLabel">当月</span>累计完成进度 · 全区合计</div>
+      <div class="section-title"><span id="monthViewLabel">当月</span>累计完成进度 · 会客厅体系（标准会客厅 + 已挂靠卫星）</div>
       <div class="grid4" id="monthCards"></div>
+
+      <div class="section-title">总平台指标（会客厅 + 非会客厅）</div>
+      <div class="grid4" id="platformCards"></div>
 
       <div class="section-title">当月分区完成进度</div>
       <div class="card"><div style="overflow-x:auto"><table id="regionMonthTable"></table></div></div>
@@ -265,7 +268,8 @@ function parseDetail(wb, sheetName) {
     gmv:       colIndex(headers, ["总GMV"]),
     preferred: colIndex(headers, ["优选品GMV"]),
     activated: colIndex(headers, ["新增激活"]),
-    item19980: colIndex(headers, ["19980"])
+    item19980: colIndex(headers, ["19980"]),
+    affiliate: colIndex(headers, ["挂靠"])
   };
   if (ci.gmv < 0) return null;
   var orgs = [];
@@ -278,7 +282,8 @@ function parseDetail(wb, sheetName) {
       gmv: Number(rows[r][ci.gmv]) || 0,
       preferred: ci.preferred >= 0 ? (Number(rows[r][ci.preferred]) || 0) : 0,
       activated: ci.activated >= 0 ? (Number(rows[r][ci.activated]) || 0) : 0,
-      item19980: ci.item19980 >= 0 ? (Number(rows[r][ci.item19980]) || 0) : 0
+      item19980: ci.item19980 >= 0 ? (Number(rows[r][ci.item19980]) || 0) : 0,
+      affiliate: ci.affiliate >= 0 ? String(rows[r][ci.affiliate] || "").trim() : ""
     });
   }
   return orgs;
@@ -293,15 +298,31 @@ function byRegion(orgs, regionOrder) {
   orgs.forEach(function(o) {
     var g = o.region || "未分区";
     if (!map[g]) map[g] = { gmv: 0, preferred: 0, activated: 0, item19980: 0 };
-    // 总业绩只统计标准会客厅：名称含“卫星”的不计入总GMV（其余指标不变）
-    // 标准会客厅口径：名称含“卫星”的组织不计入总GMV、优选品GMV、新增激活分享官、19980完成个数
-    var std = !/卫星/.test(o.org);
-    map[g].gmv += std ? o.gmv : 0;
-    map[g].preferred += std ? o.preferred : 0;
-    map[g].activated += std ? o.activated : 0;
-    map[g].item19980 += std ? o.item19980 : 0;
+    // 大区口径：标准会客厅（非卫星）+ 未挂靠卫星（挂靠情况为“无”）；已挂靠卫星计入其所属会客厅体系，不在大区重复计算
+    var keep = orgLayer(o) !== "attached";
+    map[g].gmv += keep ? o.gmv : 0;
+    map[g].preferred += keep ? o.preferred : 0;
+    map[g].activated += keep ? o.activated : 0;
+    map[g].item19980 += keep ? o.item19980 : 0;
   });
   return map;
+}
+// 组织分层：ketting=会客厅体系（标准+已挂靠卫星）；loose=非会客厅（未挂靠卫星）
+function orgLayer(o) {
+  if (!/卫星/.test(o.org)) return "ketting";
+  var aff = String(o.affiliate || "").trim();
+  return (aff && aff !== "无") ? "attached" : "loose";
+}
+function sumLayers(orgs) {
+  var k = { gmv: 0, preferred: 0, activated: 0, item19980: 0 };
+  var l = { gmv: 0, preferred: 0, activated: 0, item19980: 0 };
+  orgs.forEach(function(o) {
+    var t = orgLayer(o) === "loose" ? l : k;
+    t.gmv += o.gmv; t.preferred += o.preferred; t.activated += o.activated; t.item19980 += o.item19980;
+  });
+  return { ketting: k, loose: l, platform: {
+    gmv: k.gmv + l.gmv, preferred: k.preferred + l.preferred,
+    activated: k.activated + l.activated, item19980: k.item19980 + l.item19980 } };
 }
 function sumOf(map) {
   var s = { gmv: 0, preferred: 0, activated: 0, item19980: 0 };
@@ -331,7 +352,7 @@ function todayCard(m, totals) {
   }
   return html + '</div>';
 }
-function monthCard(m, totals, target, show) {
+function monthCard(m, totals, target, show, layerTotals) {
   var sum = totals[m.key] || 0;
   if (!show) {
     return '<div class="card"><div class="label">' + m.name + '</div><div class="value">—</div>' +
@@ -339,10 +360,17 @@ function monthCard(m, totals, target, show) {
   }
   var p = target > 0 ? sum / target * 100 : 0;
   var c = progressColor(p);
+  var layerHtml = "";
+  if (layerTotals) {
+    layerHtml = '<div class="progress-text" style="display:block;text-align:left;margin-top:6px">' +
+      '<span style="display:block"><b>会客厅：</b>' + m.fmt(layerTotals.ketting[m.key] || 0) + m.unit + '</span>' +
+      '<span style="display:block;color:#74857c"><b>非会客厅：</b>' + m.fmt(layerTotals.loose[m.key] || 0) + m.unit + '</span>' +
+      '<span style="display:block;border-top:1px solid #dde5df;margin-top:4px;padding-top:4px"><b>总平台：</b>' + m.fmt(layerTotals.platform[m.key] || 0) + m.unit + '</span></div>';
+  }
   return '<div class="card"><div class="label">' + m.name + '</div>' +
     '<div class="value">' + m.fmt(sum) + '<small>' + m.unit + ' / ' + m.fmt(target) + m.unit + '</small></div>' +
     '<div class="progress-bar"><div class="progress-fill" style="width:' + Math.min(p, 100).toFixed(1) + '%;background:' + c + '"></div></div>' +
-    '<div class="progress-text"><span style="color:' + c + ';font-weight:600">完成 ' + p.toFixed(1) + '%</span><span>目标 ' + m.fmt(target) + '</span></div></div>';
+    '<div class="progress-text"><span style="color:' + c + ';font-weight:600">完成 ' + p.toFixed(1) + '%</span><span>目标 ' + m.fmt(target) + '</span></div>' + layerHtml + '</div>';
 }
 function regionProgressTable(elId, regionOrder, tgtMap, map, showShare) {
   var pctCols = ["gmv", "preferred", "activated"];
@@ -541,6 +569,8 @@ function renderMonthView(wb, label) {
   var accOrgs = accName ? (parseDetail(wb, accName) || []) : [];
   var accMap = byRegion(accOrgs, order);
   var accTotals = sumOf(accMap);
+  var LAYERS = sumLayers(accOrgs);
+  var ktTotals = LAYERS.ketting; // 会客厅体系（标准+已挂靠卫星）
   var daySheets = wb.SheetNames
     .filter(function(n){ return n.indexOf("日达成") >= 0 && sheetDate(n); })
     .map(function(n){ return { name: n, date: sheetDate(n) }; })
@@ -558,7 +588,11 @@ function renderMonthView(wb, label) {
   document.getElementById("monthViewLabel").textContent = label;
   document.getElementById("monthCards").innerHTML = METRICS.map(function(m) {
     var show = m.key !== "item19980" || has19980;
-    return monthCard(m, accTotals, tgtTotals[m.key], show);
+    return monthCard(m, ktTotals, tgtTotals[m.key], show);
+  }).join("");
+  document.getElementById("platformCards").innerHTML = METRICS.map(function(m) {
+    var show = m.key !== "item19980" || has19980;
+    return monthCard(m, LAYERS.platform, 0, show, LAYERS);
   }).join("");
   regionProgressTable("regionMonthTable", order, rt, accMap, true);
   orgTable("topTable", accOrgs);
@@ -784,46 +818,4 @@ function importStatus(text, cls) {
 function pushToGithub() {
   if (!IMPORT_FILE || !IMPORT_WB) return;
   var token = (document.getElementById("tokenInput").value || "").trim() || localStorage.getItem("gh_token");
-  if (!token) { importStatus("请先粘贴 GitHub Token", "bad"); return; }
-  var btn = document.getElementById("pushBtn");
-  btn.disabled = true;
-  importStatus("正在获取远端文件信息…");
-  fetch("https://api.github.com/repos/" + REPO + "/contents/" + encodeURIComponent(DATA_FILE), { headers: ghHeaders(token) })
-    .then(function(r) {
-      if (r.status === 401 || r.status === 403) throw new Error("Token 无效或无该仓库写权限，请重新生成并粘贴");
-      if (r.status === 404) return null;
-      if (!r.ok) throw new Error("读取远端失败（" + r.status + "），请稍后重试");
-      return r.json();
-    })
-    .then(function(meta) {
-      importStatus("正在上传新数据…");
-      return IMPORT_FILE.arrayBuffer().then(function(buf) {
-        var body = {
-          message: "每日数据更新 " + new Date().toLocaleString("zh-CN", { hour12: false }),
-          content: u8ToB64(new Uint8Array(buf))
-        };
-        if (meta && meta.sha) body.sha = meta.sha;
-        return fetch("https://api.github.com/repos/" + REPO + "/contents/" + encodeURIComponent(DATA_FILE), {
-          method: "PUT", headers: ghHeaders(token), body: JSON.stringify(body)
-        });
-      });
-    })
-    .then(function(r) {
-      if (r.status === 401 || r.status === 403) throw new Error("Token 无效或无写权限");
-      if (!r.ok) return r.json().then(function(j){ throw new Error("推送失败（" + r.status + "）：" + (j.message || "")); });
-      localStorage.setItem("gh_token", token);
-      importStatus("✓ 推送成功！看板将在约 1 分钟后自动更新，正在刷新页面…", "ok");
-      setTimeout(function(){ location.reload(); }, 2000);
-    })
-    .catch(function(e) {
-      importStatus(e.message || "推送失败，请重试", "bad");
-      btn.disabled = false;
-    });
-}
-
-window.addEventListener("resize", function() {
-  (echarts.instances || []).forEach(function(c){ c.resize(); });
-});
-</script>
-</body>
-</html>
+  if (!token) { importStatus("请先粘贴 Gi
