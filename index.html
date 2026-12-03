@@ -185,8 +185,11 @@ window.__libFail = function() {
         <select id="dateSelect" onchange="renderDaily()"></select>
       </div>
 
-      <div class="section-title">当日情况 · 全区合计（<span id="todayDate"></span>）· 日目标按月目标÷<span id="daysInMonthLabel"></span>天拆解</div>
+      <div class="section-title">当日情况 · 会客厅体系（<span id="todayDate"></span>）· 日目标按月目标÷<span id="daysInMonthLabel"></span>天拆解</div>
       <div class="grid4" id="todayCards"></div>
+
+      <div class="section-title">当日总平台指标（会客厅 + 非会客厅）</div>
+      <div class="grid4" id="platformTodayCards"></div>
 
       <div class="section-title">当日分区完成进度（<span id="todayDate2"></span>，日目标=分区月目标÷当月天数）</div>
       <div class="card"><div style="overflow-x:auto"><table id="regionTodayTable"></table></div></div>
@@ -401,10 +404,17 @@ function progressColor(p) {
   if (p >= 40) return "#f5a623";
   return "#e05656";
 }
-function todayCard(m, totals) {
+function todayCard(m, totals, layerTotals) {
   var dt = DAILY_TGT[m.key] || 0;
   var html = '<div class="card"><div class="label">当日 ' + m.name + '</div>' +
     '<div class="value">' + m.fmt(totals[m.key] || 0) + '<small>' + m.unit + '</small></div>';
+  if (layerTotals) {
+    html += '<div class="progress-text" style="display:block;text-align:left;margin-top:6px">' +
+      '<span style="display:block"><b>会客厅：</b>' + m.fmt(layerTotals.ketting[m.key] || 0) + m.unit + '</span>' +
+      '<span style="display:block;color:#74857c"><b>非会客厅：</b>' + m.fmt(layerTotals.loose[m.key] || 0) + m.unit + '</span>' +
+      '<span style="display:block;border-top:1px solid #dde5df;margin-top:4px;padding-top:4px"><b>总平台：</b>' + m.fmt(layerTotals.platform[m.key] || 0) + m.unit + '</span></div>';
+    return html + '</div>';
+  }
   if (dt > 0) {
     var p = totals[m.key] / dt * 100;
     var c = progressColor(p);
@@ -430,10 +440,13 @@ function monthCard(m, totals, target, show, layerTotals) {
       '<span style="display:block;color:#74857c"><b>非会客厅：</b>' + m.fmt(layerTotals.loose[m.key] || 0) + m.unit + '</span>' +
       '<span style="display:block;border-top:1px solid #dde5df;margin-top:4px;padding-top:4px"><b>总平台：</b>' + m.fmt(layerTotals.platform[m.key] || 0) + m.unit + '</span></div>';
   }
-  return '<div class="card"><div class="label">' + m.name + '</div>' +
-    '<div class="value">' + m.fmt(sum) + '<small>' + m.unit + ' / ' + m.fmt(target) + m.unit + '</small></div>' +
-    '<div class="progress-bar"><div class="progress-fill" style="width:' + Math.min(p, 100).toFixed(1) + '%;background:' + c + '"></div></div>' +
-    '<div class="progress-text"><span style="color:' + c + ';font-weight:600">完成 ' + p.toFixed(1) + '%</span><span>目标 ' + m.fmt(target) + '</span></div>' + layerHtml + '</div>';
+  var html = '<div class="card"><div class="label">' + m.name + '</div>' +
+    '<div class="value">' + m.fmt(sum) + '<small>' + m.unit + (target > 0 ? ' / ' + m.fmt(target) + m.unit : '') + '</small></div>';
+  if (target > 0) {
+    html += '<div class="progress-bar"><div class="progress-fill" style="width:' + Math.min(p, 100).toFixed(1) + '%;background:' + c + '"></div></div>' +
+      '<div class="progress-text"><span style="color:' + c + ';font-weight:600">完成 ' + p.toFixed(1) + '%</span><span>目标 ' + m.fmt(target) + '</span></div>';
+  }
+  return html + layerHtml + '</div>';
 }
 function regionProgressTable(elId, regionOrder, tgtMap, map, showShare) {
   var pctCols = ["gmv", "preferred", "activated"];
@@ -727,7 +740,14 @@ function renderDaily() {
   document.getElementById("daysInMonthLabel").textContent = DAYS_IN_MONTH;
   var map = byRegion(day.orgs, REGION_ORDER);
   var totals = sumOf(map);
-  document.getElementById("todayCards").innerHTML = METRICS.map(function(m){ return todayCard(m, totals); }).join("");
+  var dSum = day.sum || {};
+  var ktTotals = dSum.ketting || totals;   // 会客厅体系 = 表底「会客厅」行（缺省回退为按行汇总）
+  var platTotals = dSum.platform || null;  // 总平台 = 表底「总平台」行
+  var looseTotals = {};
+  METRICS.forEach(function(m){ looseTotals[m.key] = platTotals ? Math.max(0, (platTotals[m.key] || 0) - (ktTotals[m.key] || 0)) : 0; });
+  var DPLAT = { ketting: ktTotals, loose: looseTotals, platform: platTotals || ktTotals };
+  document.getElementById("todayCards").innerHTML = METRICS.map(function(m){ return todayCard(m, ktTotals); }).join("");
+  document.getElementById("platformTodayCards").innerHTML = METRICS.map(function(m){ return todayCard(m, DPLAT.platform, DPLAT); }).join("");
   regionProgressTable("regionTodayTable", REGION_ORDER, RT_DAILY, map, false);
   regionBarChart("regionTodayGmv", REGION_ORDER, map);
   orgTable("topTodayTable", day.orgs);
@@ -750,7 +770,7 @@ fetch(FILE + "?ts=" + Date.now())
     // 所有日达成工作表（按日期排序）
     DAILY = wb.SheetNames
       .filter(function(n){ return n.indexOf("日达成") >= 0 && sheetDate(n); })
-      .map(function(n){ return { name: n, date: sheetDate(n), orgs: parseDetail(wb, n) || [] }; })
+      .map(function(n){ return { name: n, date: sheetDate(n), orgs: parseDetail(wb, n) || [], sum: parseSummary(wb, n) || {} }; })
       .sort(function(a, b){ return (a.date.m - b.date.m) || (a.date.d - b.date.d); });
     if (!DAILY.length) throw new Error("未找到「日达成」工作表");
 
