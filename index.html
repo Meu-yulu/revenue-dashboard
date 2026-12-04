@@ -302,7 +302,7 @@ function parseDetail(wb, sheetName) {
   var ci = {
     region:    colIndex(headers, ["大区", "区域"]),
     org:       colIndex(headers, ["组织", "会客厅"]),
-    gmv:       colIndex(headers, ["总GMV"]),
+    gmv:       colIndex(headers, ["总GMV", "GMV"]),
     preferred: colIndex(headers, ["优选品GMV"]),
     share:     colIndex(headers, ["新增分享官"]),
     activated: colIndex(headers, ["新增激活"]),
@@ -338,7 +338,7 @@ function parseSummary(wb, sheetName) {
   var ci = {
     org:       colIndex(headers, ["组织", "会客厅"]),
     region:    colIndex(headers, ["大区", "区域"]),
-    gmv:       colIndex(headers, ["总GMV"]),
+    gmv:       colIndex(headers, ["总GMV", "GMV"]),
     preferred: colIndex(headers, ["优选品GMV"]),
     share:     colIndex(headers, ["新增分享官"]),
     activated: colIndex(headers, ["新增激活"]),
