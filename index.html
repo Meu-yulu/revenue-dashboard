@@ -428,7 +428,7 @@ function todayCard(m, totals, layerTotals) {
     html += '<div class="progress-text" style="display:block;text-align:left;margin-top:6px">' +
       '<span style="display:block"><b>会客厅：</b>' + m.fmt(layerTotals.ketting[m.key] || 0) + m.unit + '</span>' +
       '<span style="display:block;color:#74857c"><b>非会客厅：</b>' + m.fmt(layerTotals.loose[m.key] || 0) + m.unit + '</span>' +
-      '<span style="display:block;border-top:1px solid #dde5df;margin-top:4px;padding-top:4px"><b>总平台：</b>' + m.fmt(layerTotals.platform[m.key] || 0) + m.unit + '</span></div>';
+      '</div>';
     return html + '</div>';
   }
   if (dt > 0) {
@@ -457,7 +457,7 @@ function monthCard(m, totals, target, show, layerTotals) {
     layerHtml = '<div class="progress-text" style="display:block;text-align:left;margin-top:6px">' +
       '<span style="display:block"><b>会客厅：</b>' + m.fmt(layerTotals.ketting[m.key] || 0) + m.unit + '</span>' +
       '<span style="display:block;color:#74857c"><b>非会客厅：</b>' + m.fmt(layerTotals.loose[m.key] || 0) + m.unit + '</span>' +
-      '<span style="display:block;border-top:1px solid #dde5df;margin-top:4px;padding-top:4px"><b>总平台：</b>' + m.fmt(layerTotals.platform[m.key] || 0) + m.unit + '</span></div>';
+      '</div>';
   }
   var html = '<div class="card"><div class="label">' + m.name + '</div>' +
     '<div class="value">' + m.fmt(sum) + '<small>' + m.unit + (target > 0 ? ' / ' + intFmt(target) + m.unit : '') + '</small></div>';
@@ -472,15 +472,16 @@ function monthCard(m, totals, target, show, layerTotals) {
 }
 function regionProgressTable(elId, regionOrder, tgtMap, map, showShare) {
   var pctCols = ["gmv", "preferred", "activated"];
-  var meta = { gmv: METRICS[0], preferred: METRICS[1], activated: METRICS[2], item19980: METRICS[3] };
+  var meta = { gmv: METRICS[0], preferred: METRICS[1], share: METRICS[2], activated: METRICS[3], item19980: METRICS[4] };
   var html = "<tr><th>区域</th>";
   pctCols.forEach(function(k) {
     html += "<th>" + meta[k].name + "(" + meta[k].unit + ")</th><th>目标</th><th>进度</th>";
   });
+  html += "<th>新增分享官(人)</th><th>激活率</th>";
   html += "<th>" + meta.item19980.name + "</th>";
   if (showShare) html += "<th>总GMV占比</th>";
   html += "</tr>";
-  var sum = { gmv: 0, preferred: 0, activated: 0, item19980: 0 };
+  var sum = { gmv: 0, preferred: 0, share: 0, activated: 0, item19980: 0 };
   var tgtSum = { gmv: 0, preferred: 0, activated: 0 };
   var grandGmv = sumOf(map).gmv;
   regionOrder.forEach(function(g) {
@@ -495,6 +496,8 @@ function regionProgressTable(elId, regionOrder, tgtMap, map, showShare) {
       html += "<td>" + meta[k].fmt(val) + "</td><td>" + (tg > 0 ? intFmt(tg) : "—") + "</td>" +
         '<td class="pct" style="color:' + pc + '">' + (p < 0 ? "—" : p.toFixed(1) + "%") + "</td>";
     });
+    sum.share += v.share || 0; sum.activated += v.activated || 0;
+    html += "<td>" + (v.share || 0) + "</td><td>" + shareRate(v.activated || 0, v.share || 0) + "</td>";
     sum.item19980 += v.item19980 || 0;
     html += "<td>" + (v.item19980 || 0) + "</td>";
     if (showShare) html += "<td>" + (grandGmv > 0 ? ((v.gmv / grandGmv) * 100).toFixed(1) : "0") + "%</td>";
@@ -508,6 +511,7 @@ function regionProgressTable(elId, regionOrder, tgtMap, map, showShare) {
     html += "<td>" + meta[k].fmt(val) + "</td><td>" + (tg > 0 ? intFmt(tg) : "—") + "</td>" +
       '<td class="pct" style="color:' + pc + '">' + (p < 0 ? "—" : p.toFixed(1) + "%") + "</td>";
   });
+  html += "<td>" + sum.share + "</td><td>" + shareRate(sum.activated, sum.share) + "</td>";
   html += "<td>" + sum.item19980 + "</td>";
   if (showShare) html += "<td>100%</td>";
   html += "</tr>";
