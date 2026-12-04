@@ -239,6 +239,7 @@ window.__libFail = function() {
 var METRICS = [
   { key: "gmv",       name: "总GMV",          unit: "元", fmt: function(v){ return v.toLocaleString("zh-CN", {minimumFractionDigits: 2, maximumFractionDigits: 2}); } },
   { key: "preferred", name: "优选品GMV",      unit: "元", fmt: function(v){ return v.toLocaleString("zh-CN", {minimumFractionDigits: 2, maximumFractionDigits: 2}); } },
+  { key: "share",     name: "新增分享官",      unit: "人", fmt: function(v){ return v.toLocaleString("zh-CN"); } },
   { key: "activated", name: "新增激活分享官",  unit: "人", fmt: function(v){ return v.toLocaleString("zh-CN"); } },
   { key: "item19980", name: "19980完成个数",   unit: "个", fmt: function(v){ return v.toLocaleString("zh-CN"); } }
 ];
@@ -303,6 +304,7 @@ function parseDetail(wb, sheetName) {
     org:       colIndex(headers, ["组织", "会客厅"]),
     gmv:       colIndex(headers, ["总GMV"]),
     preferred: colIndex(headers, ["优选品GMV"]),
+    share:     colIndex(headers, ["新增分享官"]),
     activated: colIndex(headers, ["新增激活"]),
     item19980: colIndex(headers, ["19980"]),
     affiliate: colIndex(headers, ["挂靠"])
@@ -312,13 +314,14 @@ function parseDetail(wb, sheetName) {
   for (var r = hIdx + 1; r < rows.length; r++) {
     var name = String(rows[r][ci.org] || "").trim();
     if (!name) continue;
-    // 跳过表底汇总行（会客厅 / 总平台），由 parseSummary 单独读取
-    if (name === "会客厅" || name === "总平台") continue;
+    // 跳过表底汇总行（会客厅 / 总平台 / "-"占位），由 parseSummary 单独读取
+    if (name === "会客厅" || name === "总平台" || name === "-") continue;
     orgs.push({
       org: name,
       region: ci.region >= 0 ? String(rows[r][ci.region] || "").trim() : "",
       gmv: Number(rows[r][ci.gmv]) || 0,
       preferred: ci.preferred >= 0 ? (Number(rows[r][ci.preferred]) || 0) : 0,
+      share: ci.share >= 0 ? (Number(rows[r][ci.share]) || 0) : 0,
       activated: ci.activated >= 0 ? (Number(rows[r][ci.activated]) || 0) : 0,
       item19980: ci.item19980 >= 0 ? (Number(rows[r][ci.item19980]) || 0) : 0,
       affiliate: ci.affiliate >= 0 ? String(rows[r][ci.affiliate] || "").trim() : ""
@@ -334,8 +337,10 @@ function parseSummary(wb, sheetName) {
   var headers = rows[hIdx];
   var ci = {
     org:       colIndex(headers, ["组织", "会客厅"]),
+    region:    colIndex(headers, ["大区", "区域"]),
     gmv:       colIndex(headers, ["总GMV"]),
     preferred: colIndex(headers, ["优选品GMV"]),
+    share:     colIndex(headers, ["新增分享官"]),
     activated: colIndex(headers, ["新增激活"]),
     item19980: colIndex(headers, ["19980"])
   };
@@ -343,10 +348,18 @@ function parseSummary(wb, sheetName) {
   var out = {};
   for (var r = hIdx + 1; r < rows.length; r++) {
     var name = String(rows[r][ci.org] || "").trim();
-    if (name === "会客厅" || name === "总平台") {
-      out[name === "会客厅" ? "ketting" : "platform"] = {
+    var key = null;
+    if (name === "会客厅") key = "ketting";
+    else if (name === "总平台") key = "platform";
+    else if (name === "-" && String(rows[r][ci.region !== undefined ? ci.region : 0] || "").trim() === "-") {
+      // "-" 占位汇总行：按出现顺序第1个=会客厅，第2个=总平台
+      key = out.ketting ? "platform" : "ketting";
+    }
+    if (key) {
+      out[key] = {
         gmv: Number(rows[r][ci.gmv]) || 0,
         preferred: Number(rows[r][ci.preferred]) || 0,
+        share: ci.share >= 0 ? (Number(rows[r][ci.share]) || 0) : 0,
         activated: Number(rows[r][ci.activated]) || 0,
         item19980: Number(rows[r][ci.item19980]) || 0
       };
@@ -354,20 +367,22 @@ function parseSummary(wb, sheetName) {
   }
   return out;
 }
+function shareRate(act, sh) { return sh > 0 ? (act / sh * 100).toFixed(1) + "%" : "—"; }
 function sheetDate(name) {
   var m = name.match(/(\d{1,2})[\.月](\d{1,2})/);
   return m ? { m: Number(m[1]), d: Number(m[2]) } : null;
 }
 function byRegion(orgs, regionOrder) {
   var map = {};
-  regionOrder.forEach(function(r){ map[r] = { gmv: 0, preferred: 0, activated: 0, item19980: 0 }; });
+  regionOrder.forEach(function(r){ map[r] = { gmv: 0, preferred: 0, share: 0, activated: 0, item19980: 0 }; });
   orgs.forEach(function(o) {
     var g = o.region || "未分区";
-    if (!map[g]) map[g] = { gmv: 0, preferred: 0, activated: 0, item19980: 0 };
+    if (!map[g]) map[g] = { gmv: 0, preferred: 0, share: 0, activated: 0, item19980: 0 };
     // 大区口径：标准会客厅（非卫星）+ 未挂靠卫星（挂靠情况为“无”）；已挂靠卫星计入其所属会客厅体系，不在大区重复计算
     var keep = orgLayer(o) !== "attached";
     map[g].gmv += keep ? o.gmv : 0;
     map[g].preferred += keep ? o.preferred : 0;
+    map[g].share += keep ? (o.share || 0) : 0;
     map[g].activated += keep ? o.activated : 0;
     map[g].item19980 += keep ? o.item19980 : 0;
   });
@@ -380,20 +395,20 @@ function orgLayer(o) {
   return (aff && aff !== "无") ? "attached" : "loose";
 }
 function sumLayers(orgs) {
-  var k = { gmv: 0, preferred: 0, activated: 0, item19980: 0 };
-  var l = { gmv: 0, preferred: 0, activated: 0, item19980: 0 };
+  var k = { gmv: 0, preferred: 0, share: 0, activated: 0, item19980: 0 };
+  var l = { gmv: 0, preferred: 0, share: 0, activated: 0, item19980: 0 };
   orgs.forEach(function(o) {
     var t = orgLayer(o) === "loose" ? l : k;
-    t.gmv += o.gmv; t.preferred += o.preferred; t.activated += o.activated; t.item19980 += o.item19980;
+    t.gmv += o.gmv; t.preferred += o.preferred; t.share += (o.share || 0); t.activated += o.activated; t.item19980 += o.item19980;
   });
   return { ketting: k, loose: l, platform: {
-    gmv: k.gmv + l.gmv, preferred: k.preferred + l.preferred,
+    gmv: k.gmv + l.gmv, preferred: k.preferred + l.preferred, share: k.share + l.share,
     activated: k.activated + l.activated, item19980: k.item19980 + l.item19980 } };
 }
 function sumOf(map) {
-  var s = { gmv: 0, preferred: 0, activated: 0, item19980: 0 };
+  var s = { gmv: 0, preferred: 0, share: 0, activated: 0, item19980: 0 };
   Object.keys(map).forEach(function(k) {
-    s.gmv += map[k].gmv; s.preferred += map[k].preferred;
+    s.gmv += map[k].gmv; s.preferred += map[k].preferred; s.share += (map[k].share || 0);
     s.activated += map[k].activated; s.item19980 += map[k].item19980;
   });
   return s;
@@ -424,6 +439,9 @@ function todayCard(m, totals, layerTotals) {
   } else {
     html += '<div class="progress-text"><span>暂无目标，无法拆解日目标</span></div>';
   }
+  if (m.key === "share") {
+    html += '<div class="progress-text" style="display:block;text-align:left"><span style="display:block"><b>新增激活率：</b>' + shareRate(totals.activated || 0, totals.share || 0) + '（激活 ' + (totals.activated || 0) + ' / 分享官 ' + (totals.share || 0) + '）</span></div>';
+  }
   return html + '</div>';
 }
 function monthCard(m, totals, target, show, layerTotals) {
@@ -446,6 +464,9 @@ function monthCard(m, totals, target, show, layerTotals) {
   if (target > 0) {
     html += '<div class="progress-bar"><div class="progress-fill" style="width:' + Math.min(p, 100).toFixed(1) + '%;background:' + c + '"></div></div>' +
       '<div class="progress-text"><span style="color:' + c + ';font-weight:600">完成 ' + p.toFixed(1) + '%</span><span>目标 ' + intFmt(target) + '</span></div>';
+  }
+  if (m.key === "share") {
+    html += '<div class="progress-text" style="display:block;text-align:left"><span style="display:block"><b>新增激活率：</b>' + shareRate(totals.activated || 0, totals.share || 0) + '（激活 ' + (totals.activated || 0) + ' / 分享官 ' + (totals.share || 0) + '）</span></div>';
   }
   return html + layerHtml + '</div>';
 }
@@ -498,6 +519,7 @@ var ORG_COLS = [
   { key: "region",    name: "大区",              num: false },
   { key: "gmv",       name: "总GMV(元)",          num: true  },
   { key: "preferred", name: "优选品GMV(元)",      num: true  },
+  { key: "share",     name: "新增分享官(人)",     num: true  },
   { key: "activated", name: "新增激活分享官(人)", num: true  },
   { key: "item19980", name: "19980完成个数(个)",  num: true  }
 ];
@@ -532,11 +554,12 @@ function drawOrgTable(elId) {
     html += "<tr><td>" + o.org + "</td><td>" + (o.region || "-") + "</td><td>" +
       (o.gmv || 0).toLocaleString("zh-CN", { maximumFractionDigits: 2 }) + "</td><td>" +
       (o.preferred || 0).toLocaleString("zh-CN", { maximumFractionDigits: 2 }) + "</td><td>" +
+      (o.share || 0) + "</td><td>" +
       (o.activated || 0) + "</td>";
     html += has19980col ? ("<td>" + (o.item19980 || 0) + "</td>") : "<td>—</td>";
     html += "</tr>";
   });
-  if (!rows.length) html += "<tr><td colspan='6' style='text-align:center;color:#74857c'>暂无数据</td></tr>";
+  if (!rows.length) html += "<tr><td colspan='7' style='text-align:center;color:#74857c'>暂无数据</td></tr>";
   document.getElementById(elId).innerHTML = html;
 }
 function regionBarChart(elId, regionOrder, map) {
