@@ -291,9 +291,13 @@ function colIndex(headers, candidates) {
   }
   return -1;
 }
+var SHEET_ROWS_CACHE = typeof WeakMap !== "undefined" ? new WeakMap() : null;
 function sheetRows(ws) {
+  if (SHEET_ROWS_CACHE && SHEET_ROWS_CACHE.has(ws)) return SHEET_ROWS_CACHE.get(ws);
   var data = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "" });
-  return data.filter(function(row) { return row.some(function(v){ return String(v).trim() !== ""; }); });
+  var rows = data.filter(function(row) { return row.some(function(v){ return String(v).trim() !== ""; }); });
+  if (SHEET_ROWS_CACHE) SHEET_ROWS_CACHE.set(ws, rows);
+  return rows;
 }
 // 自动定位表头行：在前几行中找含有关键字的行
 function findHeaderRow(rows, keywords) {
@@ -690,17 +694,20 @@ function switchTab(tab) {
   document.getElementById("tabDaily").className = tab === "daily" ? "tab active" : "tab";
   document.getElementById("tabMonth").className = tab === "month" ? "tab active" : "tab";
   if (tab === "daily" && DAILY.length) renderDaily();
-  if (tab === "month" && ACC_MAP) drawMonthCharts();
+  if (tab === "month" && CUR_WB) {
+    if (!MONTH_VIEW_READY) renderMonthView(CUR_WB, "当月", DAILY);
+    else drawMonthCharts();
+  }
   window.scrollTo(0, 0);
 }
 
-var DATA = null, DAILY = [], REGION_ORDER = [], TGT = null, ACC_ORGS = [], ACC_MAP = null, ACC_TOTALS = null, TREND_DAYS = [], DAILY_TGT = {}, DAYS_IN_MONTH = 30, RT = {}, RT_DAILY = {};
-var M_ORDER = [], M_ACC_MAP = {}, M_TREND_DAYS = [], CUR_WB = null, MONTH_CACHE = {};
+var DATA = null, DAILY = [], DAILY_MAP = null, REGION_ORDER = [], TGT = null, ACC_ORGS = [], ACC_MAP = null, ACC_TOTALS = null, TREND_DAYS = [], DAILY_TGT = {}, DAYS_IN_MONTH = 30, RT = {}, RT_DAILY = {};
+var M_ORDER = [], M_ACC_MAP = {}, M_TREND_DAYS = [], CUR_WB = null, MONTH_CACHE = {}, MONTH_VIEW_READY = false;
 var FILE = "每日业绩.xlsx";
 
 // ===== 月度视图渲染与历史月份筛选 =====
 var CURRENT_LABEL = "当月";
-function renderMonthView(wb, label) {
+function renderMonthView(wb, label, dailyCache) {
   var targets = parseTargets(wb) || { regions: [], has19980: false };
   var order = targets.regions.map(function(r){ return r.name; });
   var tgtTotals = { gmv: 0, preferred: 0, activated: 0, item19980: 0 };
@@ -727,15 +734,19 @@ function renderMonthView(wb, label) {
     .filter(function(n){ return n.indexOf("日达成") >= 0 && sheetDate(n); })
     .map(function(n){ return { name: n, date: sheetDate(n) }; })
     .sort(function(a, b){ return (a.date.m - b.date.m) || (a.date.d - b.date.d); });
-  var dayOrgsAll = daySheets.map(function(s){ return parseDetail(wb, s.name) || []; });
+  // 当前月份复用 loadWorkbook 已解析的每日数据；历史月份每张日表只解析一次。
+  var dayData = dailyCache || daySheets.map(function(s){
+    return { name: s.name, date: s.date, orgs: parseDetail(wb, s.name) || [] };
+  });
   var has19980 = targets.has19980 ||
     accOrgs.some(function(o){ return o.item19980 !== 0; }) ||
-    dayOrgsAll.some(function(orgs){ return orgs.some(function(o){ return o.item19980 !== 0; }); });
-  M_TREND_DAYS = daySheets.map(function(s) {
-    var t = sumOf(byRegion(parseDetail(wb, s.name) || [], order));
-    return { label: s.date.m + "." + s.date.d, gmv: t.gmv, preferred: t.preferred, activated: t.activated };
+    dayData.some(function(day){ return day.orgs.some(function(o){ return o.item19980 !== 0; }); });
+  M_TREND_DAYS = dayData.map(function(day) {
+    var t = sumOf(byRegion(day.orgs, order));
+    return { label: day.date.m + "." + day.date.d, gmv: t.gmv, preferred: t.preferred, activated: t.activated };
   });
   M_ORDER = order; M_ACC_MAP = accMap;
+  MONTH_VIEW_READY = true;
   CURRENT_LABEL = label;
   document.getElementById("monthViewLabel").textContent = label;
   document.getElementById("monthCards").innerHTML = METRICS.map(function(m) {
@@ -776,7 +787,7 @@ function addMonthOptions(sel, names) {
 }
 function onMonthChange() {
   var v = document.getElementById("monthSelect").value;
-  if (v === "__current__") { renderMonthView(CUR_WB, "当月"); return; }
+  if (v === "__current__") { renderMonthView(CUR_WB, "当月", DAILY); return; }
   if (MONTH_CACHE[v]) { renderMonthView(MONTH_CACHE[v], monthFileLabel(v)); return; }
   document.getElementById("monthViewLabel").textContent = "加载中…";
   ensureMonths(function() {
@@ -798,6 +809,7 @@ function renderDaily() {
   document.getElementById("todayDate2").textContent = dateStr;
   document.getElementById("daysInMonthLabel").textContent = DAYS_IN_MONTH;
   var map = byRegion(day.orgs, REGION_ORDER);
+  DAILY_MAP = map;
   var totals = sumOf(map);
   var dSum = day.sum || {};
   var ktTotals = dSum.ketting || totals;   // 会客厅体系 = 表底「会客厅」行（缺省回退为按行汇总）
@@ -829,7 +841,7 @@ function ensureMonths(cb) {
 }
 window.__onEchartsReady = function() {
   if (!window.__booted) { window.__echartsReady = true; return; }
-  try { if (DAILY && DAILY.length) renderDaily(); } catch (e) {}
+  if (DAILY_MAP) { try { regionBarChart("regionTodayGmv", REGION_ORDER, DAILY_MAP); } catch (e) {} }
   var vm = document.getElementById("viewMonth");
   if (vm && vm.style.display !== "none" && ACC_MAP) { try { drawMonthCharts(); } catch (e) {} }
 };
@@ -895,10 +907,14 @@ function loadWorkbook(wb, sourceLabel) {
   sel.value = String(DAILY.length - 1);
   renderDaily();
 
-  // 月度总看板（含历史月份筛选支持）
+  // 月度视图延迟到用户首次切换时计算，避免拖慢每日看板首屏。
   CUR_WB = wb;
-  renderMonthView(wb, "当月");
+  MONTH_VIEW_READY = false;
+  MONTH_CACHE = {};
   initMonthPicker();
+  if (document.getElementById("viewMonth").style.display !== "none") {
+    renderMonthView(wb, "当月", DAILY);
+  }
 }
 function bootMain() {
   if (window.__booted) return; window.__booted = true;
