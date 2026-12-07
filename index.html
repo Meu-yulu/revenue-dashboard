@@ -171,6 +171,21 @@
   .loading { text-align: center; color: var(--muted); padding: 60px 0; font-size: 14px; }
   .err { color: var(--red); }
   @media (max-width: 640px) { body { padding: 12px; } .card .value { font-size: 24px; } }
+#adminPanel{margin-bottom:16px}
+#adminBody{background:var(--card);border:1px solid var(--card-border);border-radius:10px;padding:12px 14px;box-shadow:0 2px 8px rgba(15,60,40,.06)}
+#parseInfo{display:none;background:#f4f8f5;border-radius:8px;padding:8px 12px;font-size:13px;line-height:1.9;margin-bottom:8px}
+.adm-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:8px 0}
+#tokenInput{flex:1;min-width:240px;border:1px solid var(--card-border);border-radius:8px;padding:8px 12px;font-size:13px;outline:none}
+#adminPanel .btn{background:#eef7f2;color:var(--deep);border:1px solid var(--accent);border-radius:8px;padding:9px 18px;font-size:14px;font-weight:600;cursor:pointer}
+#adminPanel .btn:hover{background:#d9ece2}
+#adminPanel .btn.primary{background:var(--accent);color:#fff;border-color:var(--accent);box-shadow:0 4px 10px rgba(16,155,100,.25)}
+#adminPanel .btn:disabled{opacity:.5;cursor:not-allowed}
+#adminPanel .ok{color:var(--green);font-weight:600}
+#adminPanel .bad{color:var(--red);font-weight:600}
+#importStatus{font-size:13px;margin-top:6px;min-height:18px}
+#importStatus.ok{color:var(--green);font-weight:600}
+#importStatus.bad{color:var(--red);font-weight:600}
+#importStatus.run{color:var(--deep);font-weight:600}
 </style>
 </head>
 <body>
@@ -181,12 +196,27 @@
     <div class="update" style="color:#8a9a90;font-size:12px">📊 统计口径：会客厅体系 =标准会客厅+未挂靠标准的卫星会客厅；总平台=会客厅+非会客厅；各大区业绩=该区标准会客厅+该区未挂靠标准的卫星会客厅。<br>👥 <b>新增激活分享官</b>指：通过激活码注册完成，并至少有一笔订单的分享官（包含自购、带货、下单后退货退款等）。</div>
   </header>
 
-  <div id="importBar">
-    <span>每日更新：导入新的业绩 Excel 即可自动刷新全部指标（数据已内置，打开即显示）</span>
-    <button onclick="document.getElementById('fileInput').click()">📥 导入数据 Excel</button>
+  <div id="adminPanel" style="display:none">
+    <div id="importBar">
+      <span>👤 管理员 · 数据更新：选择最新业绩 Excel，生成并发布线上 data.js（仅 ?admin 可见）</span>
+      <button onclick="document.getElementById('fileInput').click()">📥 选择 Excel</button>
+    </div>
+    <input type="file" id="fileInput" accept=".xlsx,.xls" style="display:none">
+    <div id="adminBody" style="display:none">
+      <div id="parseInfo"></div>
+      <div class="adm-row">
+        <button class="btn" id="dlBtn" onclick="downloadDataJs()">⬇ 下载 data.js（手动上传）</button>
+        <button class="btn primary" id="deployBtn" onclick="deployDataJs()">🚀 直接部署到线上</button>
+      </div>
+      <div class="adm-row">
+        <input type="password" id="tokenInput" placeholder="GitHub 令牌（Fine-grained，Contents 读写；仅存本机浏览器）">
+      </div>
+      <div class="adm-row" style="font-size:12px;color:#74857c">
+        可选·追加历史月份存档：<input type="file" id="monthInput" accept=".xlsx,.xls" multiple style="font-size:12px">
+      </div>
+      <div id="importStatus"></div>
+    </div>
   </div>
-  <input type="file" id="fileInput" accept=".xlsx,.xls" style="display:none">
-  <div id="importStatus" style="margin-bottom:14px;font-size:13px"></div>
 
   <div class="tabs">
     <div class="tab active" id="tabDaily" onclick="switchTab('daily')">每日看板</div>
@@ -875,31 +905,157 @@ function bootMain() {
 }
 window.__bootMain = bootMain;
 if (window.__libsReady) bootMain();
-// ===== 导入：解析新 Excel 后在前端直接刷新（无需服务器 / Token） =====
-document.getElementById("fileInput").addEventListener("change", function(e) {
-  var f = e.target.files[0];
-  if (!f) return;
+// ===== 管理员模式（?admin）：数据更新 + 一键部署；普通访客不显示 =====
+var IS_ADMIN = /[?&#]admin/.test(location.href);
+var currentFile = { name: "", b64: "" };
+var extraMonths = {};
+
+function bufToB64(buf) {
+  var bytes = new Uint8Array(buf), chunk = 0x8000, out = "";
+  for (var i = 0; i < bytes.length; i += chunk) out += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  return btoa(out);
+}
+function admStatus(html, cls) {
   var st = document.getElementById("importStatus");
-  st.textContent = "正在解析 " + f.name + " …"; st.className = "";
-  var reader = new FileReader();
-  reader.onload = function(ev) {
-    try {
-      var wb = XLSX.read(new Uint8Array(ev.target.result), { type: "array" });
-      var daySheets = wb.SheetNames.filter(function(n){ return n.indexOf("日达成") >= 0 && sheetDate(n); });
-      if (!daySheets.length) throw new Error("未找到「日达成」工作表，请检查文件结构");
-      MONTH_CACHE = {};
-      loadWorkbook(wb, f.name);
-      st.textContent = "✓ 导入成功：" + f.name + "（" + daySheets.length + " 天日达成数据），看板已刷新";
-      st.className = "ok";
-      window.scrollTo(0, 0);
-    } catch (err) {
-      st.textContent = "✗ 解析失败：" + (err.message || err);
-      st.className = "bad";
-    }
-  };
-  reader.readAsArrayBuffer(f);
-  e.target.value = "";
-});
+  if (!st) return;
+  st.innerHTML = html; st.className = cls || "";
+}
+
+(function initAdmin() {
+  var panel = document.getElementById("adminPanel");
+  if (!IS_ADMIN) { if (panel) panel.style.display = "none"; return; }
+  if (panel) panel.style.display = "";
+  var saved = localStorage.getItem("gh_tool_token");
+  var tk = document.getElementById("tokenInput");
+  if (saved && tk) tk.placeholder = "已保存令牌（" + saved.slice(0, 6) + "…），可直接部署；如需更换请重新填写";
+
+  document.getElementById("fileInput").addEventListener("change", function(e) {
+    var f = e.target.files[0]; if (!f) return;
+    var info = document.getElementById("parseInfo");
+    if (info) { info.style.display = "block"; info.innerHTML = "正在读取 " + f.name + " …"; }
+    var reader = new FileReader();
+    reader.onload = function(ev) {
+      try {
+        var buf = ev.target.result;
+        currentFile = { name: f.name, b64: bufToB64(buf) };
+        var wb = XLSX.read(new Uint8Array(buf), { type: "array" });
+        var hasTgt = wb.SheetNames.some(function(n){ return n.indexOf("目标") >= 0; });
+        var hasAcc = wb.SheetNames.some(function(n){ return n.indexOf("累计") >= 0; });
+        var days = wb.SheetNames.filter(function(n){ return n.indexOf("日达成") >= 0 && sheetDate(n); });
+        var ds = days.map(sheetDate).filter(Boolean).sort(function(a, b){ return (a.m - b.m) || (a.d - b.d); });
+        var last = ds[ds.length - 1];
+        var ok = hasTgt && hasAcc && days.length > 0;
+        if (info) info.innerHTML = "<b>" + f.name + "</b>　工作表 " + wb.SheetNames.length + " 个<br>" +
+          "目标表：" + (hasTgt ? '<span class="ok">✓</span>' : '<span class="bad">✗</span>') +
+          "　累计表：" + (hasAcc ? '<span class="ok">✓</span>' : '<span class="bad">✗</span>') +
+          "　日达成：" + (days.length ? ('<span class="ok">' + days.length + ' 天</span>' + (last ? '（最新 ' + last.m + '月' + last.d + '日）' : '')) : '<span class="bad">✗</span>') +
+          (ok ? "" : '<br><span class="bad">⚠ 结构不完整，请确认是「每日业绩」主表</span>');
+        document.getElementById("adminBody").style.display = "";
+        MONTH_CACHE = {};
+        loadWorkbook(wb, f.name);   // 本地实时预览
+        admStatus(ok ? "已加载并预览，可直接下载或部署" : "结构不完整，仍可尝试部署", ok ? "ok" : "bad");
+      } catch (err) {
+        currentFile = { name: "", b64: "" };
+        if (info) info.innerHTML = '<span class="bad">读取失败：' + err.message + '</span>';
+        admStatus("", "");
+      }
+    };
+    reader.readAsArrayBuffer(f);
+    e.target.value = "";
+  });
+
+  var mi = document.getElementById("monthInput");
+  if (mi) mi.addEventListener("change", function(e) {
+    var files = e.target.files; var names = []; var pending = files.length;
+    if (!pending) return;
+    Array.prototype.forEach.call(files, function(f) {
+      var r = new FileReader();
+      r.onload = function(ev) {
+        if (/\d{4}-\d{1,2}\.xlsx$/i.test(f.name)) { extraMonths[f.name] = bufToB64(ev.target.result); names.push(f.name); }
+        if (--pending === 0) admStatus("已追加历史月份：" + (names.join("、") || "（文件名需形如 2026-12.xlsx）"), names.length ? "ok" : "bad");
+      };
+      r.readAsArrayBuffer(f);
+    });
+    e.target.value = "";
+  });
+})();
+
+function buildEmbedDataJs() {
+  var base = window.REVENUE_EMBED || {};
+  var months = {}, srcM = base.months || {};
+  Object.keys(srcM).forEach(function(k){ months[k] = srcM[k]; });
+  Object.keys(extraMonths).forEach(function(k){ months[k] = extraMonths[k]; });
+  var keys = Object.keys(months).sort();
+  var lines = ["window.REVENUE_EMBED = {"];
+  lines.push('  current: { name: ' + JSON.stringify(currentFile.name) + ', b64: "' + currentFile.b64 + '" },');
+  lines.push('  monthOrder: ' + JSON.stringify(keys) + ',');
+  lines.push('  months: {');
+  keys.forEach(function(k, i){ lines.push('    ' + JSON.stringify(k) + ': "' + months[k] + '"' + (i < keys.length - 1 ? ',' : '')); });
+  lines.push('  }');
+  lines.push("};");
+  return lines.join("\n") + "\n";
+}
+
+function downloadDataJs() {
+  if (!currentFile.b64) { admStatus("请先选择 Excel", "bad"); return; }
+  var blob = new Blob([buildEmbedDataJs()], { type: "application/javascript;charset=utf-8" });
+  var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "data.js";
+  document.body.appendChild(a); a.click(); a.remove();
+  admStatus("✓ 已生成 data.js，上传替换仓库根目录同名文件即可（约 1~2 分钟生效）", "ok");
+}
+
+var GH_OWNER = "Meu-yulu", GH_REPO = "revenue-dashboard", GH_BRANCH = "main";
+function ghApi(method, path, token, body) {
+  return fetch("https://api.github.com" + path, {
+    method: method,
+    headers: { "Authorization": "Bearer " + token, "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined
+  }).then(function(res) {
+    if (!res.ok) return res.text().then(function(t){ var m = ""; try { m = JSON.parse(t).message || ""; } catch (e) {} throw new Error("HTTP " + res.status + (m ? "：" + m : "")); });
+    return res.json();
+  });
+}
+function deployDataJs() {
+  if (!currentFile.b64) { admStatus("请先选择 Excel", "bad"); return; }
+  var token = (document.getElementById("tokenInput").value || "").trim() || localStorage.getItem("gh_tool_token") || "";
+  if (!token) { admStatus("请先填写 GitHub 令牌（Contents 读写）", "bad"); return; }
+  var btn = document.getElementById("deployBtn"); btn.disabled = true;
+  admStatus("① 读取仓库版本…", "run");
+  ghApi("GET", "/repos/" + GH_OWNER + "/" + GH_REPO + "/git/ref/heads/" + GH_BRANCH, token)
+    .then(function(ref) {
+      var parent = ref.object.sha;
+      return ghApi("GET", "/repos/" + GH_OWNER + "/" + GH_REPO + "/git/commits/" + parent, token)
+        .then(function(c){ return { parent: parent, baseTree: c.tree.sha }; });
+    })
+    .then(function(ctx) {
+      admStatus("② 生成并上传 data.js…", "run");
+      var b64 = btoa(unescape(encodeURIComponent(buildEmbedDataJs())));
+      return ghApi("POST", "/repos/" + GH_OWNER + "/" + GH_REPO + "/git/blobs", token, { content: b64, encoding: "base64" })
+        .then(function(blob){ return { ctx: ctx, blob: blob.sha }; });
+    })
+    .then(function(x) {
+      admStatus("③ 创建提交…", "run");
+      return ghApi("POST", "/repos/" + GH_OWNER + "/" + GH_REPO + "/git/trees", token,
+        { base_tree: x.ctx.baseTree, tree: [{ path: "data.js", mode: "100644", type: "blob", sha: x.blob }] })
+        .then(function(tree){ return { ctx: x.ctx, tree: tree.sha }; });
+    })
+    .then(function(x) {
+      return ghApi("POST", "/repos/" + GH_OWNER + "/" + GH_REPO + "/git/commits", token,
+        { message: "更新看板数据：" + currentFile.name + "（" + new Date().toLocaleString("zh-CN", { hour12: false }) + "）", tree: x.tree, parents: [x.ctx.parent] })
+        .then(function(c){ return c.sha; });
+    })
+    .then(function(sha) {
+      admStatus("④ 推送到 main…", "run");
+      return ghApi("PATCH", "/repos/" + GH_OWNER + "/" + GH_REPO + "/git/refs/heads/" + GH_BRANCH, token, { sha: sha })
+        .then(function(){ return sha; });
+    })
+    .then(function(sha) {
+      localStorage.setItem("gh_tool_token", token);
+      admStatus('✓ 部署成功！提交 ' + sha.slice(0, 7) + '，约 1~2 分钟线上生效。<a href="https://' + GH_OWNER.toLowerCase() + '.github.io/' + GH_REPO + '/" target="_blank">打开线上看板</a>', "ok");
+    })
+    .catch(function(e){ admStatus("✗ 部署失败：" + (e.message || e) + "（可改用「下载 data.js」手动上传）", "bad"); })
+    .finally(function(){ btn.disabled = false; });
+}
 
 window.addEventListener("resize", function() {
   (echarts.instances || []).forEach(function(c){ c.resize(); });
