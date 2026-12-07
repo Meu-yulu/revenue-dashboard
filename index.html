@@ -5,51 +5,58 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>营收进度看板</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20100%20100%22%3E%0A%3Cdefs%3E%0A%3ClinearGradient%20id%3D%22ring%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%3Cstop%20offset%3D%220%22%20stop-color%3D%22%231c6b4f%22/%3E%3Cstop%20offset%3D%220.5%22%20stop-color%3D%22%232f8f5f%22/%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%234aa877%22/%3E%0A%3C/linearGradient%3E%0A%3ClinearGradient%20id%3D%22bar%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%220%22%3E%0A%3Cstop%20offset%3D%220%22%20stop-color%3D%22%232f8f5f%22/%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%233d7fa8%22/%3E%0A%3C/linearGradient%3E%0A%3C/defs%3E%0A%3Cpath%20d%3D%22M50%208%20A42%2042%200%201%200%2092%2050%22%20fill%3D%22none%22%20stroke%3D%22url%28%23ring%29%22%20stroke-width%3D%229%22%20stroke-linecap%3D%22round%22/%3E%0A%3Crect%20x%3D%2222%22%20y%3D%2258%22%20width%3D%2214%22%20height%3D%2214%22%20rx%3D%223%22%20fill%3D%22%238fc7a5%22/%3E%0A%3Crect%20x%3D%2241%22%20y%3D%2248%22%20width%3D%2214%22%20height%3D%2224%22%20rx%3D%223%22%20fill%3D%22%233d9a68%22/%3E%0A%3Crect%20x%3D%2260%22%20y%3D%2238%22%20width%3D%2214%22%20height%3D%2234%22%20rx%3D%223%22%20fill%3D%22url%28%23bar%29%22/%3E%0A%3Crect%20x%3D%2220%22%20y%3D%2272%22%20width%3D%2256%22%20height%3D%224%22%20rx%3D%222%22%20fill%3D%22%234aa877%22/%3E%0A%3Cpath%20d%3D%22M25%2052%20L45%2038%20L56%2045%20L72%2028%22%20fill%3D%22none%22%20stroke%3D%22%231c6b4f%22%20stroke-width%3D%226%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22/%3E%0A%3Cpath%20d%3D%22M62%2022%20L74%2024%20L70%2036%20Z%22%20fill%3D%22%231c6b4f%22/%3E%0A%3Ccircle%20cx%3D%2236%22%20cy%3D%2236%22%20r%3D%2211%22%20fill%3D%22%23f5f1e8%22%20stroke%3D%22%231c6b4f%22%20stroke-width%3D%223%22/%3E%0A%3Ctext%20x%3D%2236%22%20y%3D%2241%22%20font-size%3D%2213%22%20font-weight%3D%22bold%22%20fill%3D%22%231c6b4f%22%20text-anchor%3D%22middle%22%20font-family%3D%22Arial%22%3E%C2%A5%3C/text%3E%0A%3C/svg%3E">
+<link rel="preconnect" href="https://registry.npmmirror.com" crossorigin>
+<link rel="preload" as="script" href="https://registry.npmmirror.com/xlsx/0.18.5/files/dist/xlsx.full.min.js" crossorigin>
+<link rel="preload" as="script" href="https://registry.npmmirror.com/echarts/5.5.0/files/dist/echarts.min.js" crossorigin>
 <script>
-// 依赖库加载：国内 CDN 优先 + 并行 + 超时切换；不再做 localStorage 整库缓存（避免重复下载）
+// 依赖库加载：国内 CDN 优先 + 预加载 + 超时切换
+// 优化：数据解析库(xlsx)就绪即启动渲染；绘图库(echarts)不阻塞首屏，加载完再补画图表
 (function() {
-  // 清理旧版遗留的整库缓存，释放浏览器存储空间
   try { localStorage.removeItem("libcache_xlsx_v0185"); localStorage.removeItem("libcache_echarts_v550"); } catch (e) {}
-
   var LIBS = [
-    { key: "xlsx_v0185", check: function(){ return typeof XLSX !== "undefined"; }, urls: [
+    { key: "xlsx_v0185", critical: true, check: function(){ return typeof XLSX !== "undefined"; }, urls: [
       "https://registry.npmmirror.com/xlsx/0.18.5/files/dist/xlsx.full.min.js",
       "lib/xlsx.full.min.js",
       "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js",
       "https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"
     ]},
-    { key: "echarts_v550", check: function(){ return typeof echarts !== "undefined"; }, urls: [
+    { key: "echarts_v550", critical: false, check: function(){ return typeof echarts !== "undefined"; }, urls: [
       "https://registry.npmmirror.com/echarts/5.5.0/files/dist/echarts.min.js",
       "lib/echarts.min.js",
       "https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js",
       "https://cdnjs.cloudflare.com/ajax/libs/echarts/5.5.0/echarts.min.js"
     ]}
   ];
-  var pending = LIBS.length, failed = false;
-  function doneOne() {
-    pending--;
-    if (pending === 0 && !failed) {
-      window.__libsReady = true;
-      if (window.__bootMain) window.__bootMain();
-    }
+  function maybeBoot() {
+    if (window.__booted) return;
+    if (typeof XLSX === "undefined") return;
+    window.__libsReady = true;
+    if (window.__bootMain) window.__bootMain();
   }
-  function fail() {
-    if (failed) return;
-    failed = true;
-    var el = document.getElementById("loading");
-    if (el) el.innerHTML = '<span class="err">依赖库加载失败（网络不可达），请检查网络后刷新重试。</span>';
+  function onEchartsReady() {
+    if (window.__onEchartsReady) window.__onEchartsReady();
+    else window.__echartsReady = true;
+  }
+  function onLibOk(lib) {
+    if (lib.critical) maybeBoot(); else onEchartsReady();
+  }
+  function onLibFail(lib) {
+    if (lib.critical) {
+      var el = document.getElementById("loading");
+      if (el) el.innerHTML = '<span class="err">数据解析库加载失败，请检查网络后刷新重试。</span>';
+    }
   }
   function loadLib(lib) {
     var i = 0;
     (function next() {
-      if (failed) return;
-      if (i >= lib.urls.length) { fail(); return; }
+      if (i >= lib.urls.length) { onLibFail(lib); return; }
       var done = false;
       var s = document.createElement("script");
       s.src = lib.urls[i++];
       s.async = true;
+      if (/^https?:/i.test(s.src)) s.crossOrigin = "anonymous";
       var to = setTimeout(function(){ if (!done) { done = true; if (s.parentNode) s.parentNode.removeChild(s); next(); } }, 4000);
-      s.onload = function(){ if (!done) { done = true; clearTimeout(to); if (lib.check()) doneOne(); else next(); } };
+      s.onload = function(){ if (!done) { done = true; clearTimeout(to); if (lib.check()) onLibOk(lib); else next(); } };
       s.onerror = function(){ if (!done) { done = true; clearTimeout(to); next(); } };
       document.head.appendChild(s);
     })();
@@ -602,6 +609,7 @@ function drawOrgTable(elId) {
   document.getElementById(elId).innerHTML = html;
 }
 function regionBarChart(elId, regionOrder, map) {
+  if (typeof echarts === "undefined") { return; }
   var el = document.getElementById(elId);
   var old = echarts.getInstanceByDom(el);
   if (old) old.dispose();
@@ -642,6 +650,7 @@ function regionBarChart(elId, regionOrder, map) {
   return chart;
 }
 function drawMonthCharts() {
+  if (typeof echarts === "undefined") { return; }
   regionBarChart("regionGmv", M_ORDER, M_ACC_MAP);
   var holder = document.getElementById("trendChart").parentNode;
   var title = holder.previousElementSibling;
@@ -773,15 +782,16 @@ function onMonthChange() {
   var v = document.getElementById("monthSelect").value;
   if (v === "__current__") { renderMonthView(CUR_WB, "当月"); return; }
   if (MONTH_CACHE[v]) { renderMonthView(MONTH_CACHE[v], monthFileLabel(v)); return; }
-  var emb = window.REVENUE_EMBED || {};
-  var b64 = emb.months && emb.months[v];
-  if (!b64) { renderMonthView(CUR_WB, "当月"); return; }
   document.getElementById("monthViewLabel").textContent = "加载中…";
-  try {
-    var wb = readEmbeddedWB(b64);
-    MONTH_CACHE[v] = wb;
-    renderMonthView(wb, monthFileLabel(v));
-  } catch (e) { renderMonthView(CUR_WB, "当月"); }
+  ensureMonths(function() {
+    var b64 = (window.REVENUE_MONTHS || {})[v];
+    if (!b64) { renderMonthView(CUR_WB, "当月"); return; }
+    try {
+      var wb = readEmbeddedWB(b64);
+      MONTH_CACHE[v] = wb;
+      renderMonthView(wb, monthFileLabel(v));
+    } catch (e) { renderMonthView(CUR_WB, "当月"); }
+  });
 }
 
 function renderDaily() {
@@ -812,6 +822,21 @@ function b64ToU8(b64) {
   return u;
 }
 function readEmbeddedWB(b64) { return XLSX.read(b64ToU8(b64), { type: "array" }); }
+
+function ensureMonths(cb) {
+  if (window.REVENUE_MONTHS) { cb(); return; }
+  var sc = document.createElement("script");
+  sc.src = "months.js?ts=" + Date.now();
+  sc.onload = function(){ cb(); };
+  sc.onerror = function(){ cb(); };
+  document.head.appendChild(sc);
+}
+window.__onEchartsReady = function() {
+  if (!window.__booted) { window.__echartsReady = true; return; }
+  try { if (DAILY && DAILY.length) renderDaily(); } catch (e) {}
+  var vm = document.getElementById("viewMonth");
+  if (vm && vm.style.display !== "none" && ACC_MAP) { try { drawMonthCharts(); } catch (e) {} }
+};
 
 function loadWorkbook(wb, sourceLabel) {
   var targets = parseTargets(wb) || { regions: [], has19980: false };
@@ -912,6 +937,7 @@ function admStatus(html, cls) {
   var panel = document.getElementById("adminPanel");
   if (!IS_ADMIN) { if (panel) panel.style.display = "none"; return; }
   if (panel) panel.style.display = "";
+  ensureMonths(function(){});
   var saved = localStorage.getItem("gh_tool_token");
   var tk = document.getElementById("tokenInput");
   if (saved && tk) tk.placeholder = "已保存令牌（" + saved.slice(0, 6) + "…），可直接部署；如需更换请重新填写";
@@ -967,28 +993,37 @@ function admStatus(html, cls) {
   });
 })();
 
-function buildEmbedDataJs() {
-  var base = window.REVENUE_EMBED || {};
-  var months = {}, srcM = base.months || {};
-  Object.keys(srcM).forEach(function(k){ months[k] = srcM[k]; });
-  Object.keys(extraMonths).forEach(function(k){ months[k] = extraMonths[k]; });
-  var keys = Object.keys(months).sort();
+function buildDataJs() {
+  var months = window.REVENUE_MONTHS || {};
+  var keys = Object.keys(months);
+  Object.keys(extraMonths).forEach(function(k){ if (keys.indexOf(k) < 0) keys.push(k); });
+  keys.sort();
   var lines = ["window.REVENUE_EMBED = {"];
   lines.push('  current: { name: ' + JSON.stringify(currentFile.name) + ', b64: "' + currentFile.b64 + '" },');
-  lines.push('  monthOrder: ' + JSON.stringify(keys) + ',');
-  lines.push('  months: {');
-  keys.forEach(function(k, i){ lines.push('    ' + JSON.stringify(k) + ': "' + months[k] + '"' + (i < keys.length - 1 ? ',' : '')); });
-  lines.push('  }');
+  lines.push('  monthOrder: ' + JSON.stringify(keys));
   lines.push("};");
   return lines.join("\n") + "\n";
 }
-
+function buildMonthsJs() {
+  var months = {}, base = window.REVENUE_MONTHS || {};
+  Object.keys(base).forEach(function(k){ months[k] = base[k]; });
+  Object.keys(extraMonths).forEach(function(k){ months[k] = extraMonths[k]; });
+  var keys = Object.keys(months).sort();
+  var lines = ["window.REVENUE_MONTHS = {"];
+  keys.forEach(function(k, i){ lines.push('  ' + JSON.stringify(k) + ': "' + months[k] + '"' + (i < keys.length - 1 ? ',' : '')); });
+  lines.push("};");
+  return lines.join("\n") + "\n";
+}
+function downloadText(name, content) {
+  var blob = new Blob([content], { type: "application/javascript;charset=utf-8" });
+  var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+}
 function downloadDataJs() {
   if (!currentFile.b64) { admStatus("请先选择 Excel", "bad"); return; }
-  var blob = new Blob([buildEmbedDataJs()], { type: "application/javascript;charset=utf-8" });
-  var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "data.js";
-  document.body.appendChild(a); a.click(); a.remove();
-  admStatus("✓ 已生成 data.js，上传替换仓库根目录同名文件即可（约 1~2 分钟生效）", "ok");
+  downloadText("data.js", buildDataJs());
+  downloadText("months.js", buildMonthsJs());
+  admStatus("✓ 已生成 data.js 与 months.js，上传替换仓库根目录对应同名文件（约 1~2 分钟生效）", "ok");
 }
 
 var GH_OWNER = "Meu-yulu", GH_REPO = "revenue-dashboard", GH_BRANCH = "main";
@@ -1007,6 +1042,11 @@ function deployDataJs() {
   var token = (document.getElementById("tokenInput").value || "").trim() || localStorage.getItem("gh_tool_token") || "";
   if (!token) { admStatus("请先填写 GitHub 令牌（Contents 读写）", "bad"); return; }
   var btn = document.getElementById("deployBtn"); btn.disabled = true;
+  var dataB64, monthsB64;
+  try {
+    dataB64 = btoa(unescape(encodeURIComponent(buildDataJs())));
+    monthsB64 = btoa(unescape(encodeURIComponent(buildMonthsJs())));
+  } catch (e) { admStatus("生成内容失败：" + e.message, "bad"); btn.disabled = false; return; }
   admStatus("① 读取仓库版本…", "run");
   ghApi("GET", "/repos/" + GH_OWNER + "/" + GH_REPO + "/git/ref/heads/" + GH_BRANCH, token)
     .then(function(ref) {
@@ -1015,16 +1055,21 @@ function deployDataJs() {
         .then(function(c){ return { parent: parent, baseTree: c.tree.sha }; });
     })
     .then(function(ctx) {
-      admStatus("② 生成并上传 data.js…", "run");
-      var b64 = btoa(unescape(encodeURIComponent(buildEmbedDataJs())));
-      return ghApi("POST", "/repos/" + GH_OWNER + "/" + GH_REPO + "/git/blobs", token, { content: b64, encoding: "base64" })
-        .then(function(blob){ return { ctx: ctx, blob: blob.sha }; });
+      admStatus("② 上传 data.js / months.js…", "run");
+      return Promise.all([
+        ghApi("POST", "/repos/" + GH_OWNER + "/" + GH_REPO + "/git/blobs", token, { content: dataB64, encoding: "base64" }),
+        ghApi("POST", "/repos/" + GH_OWNER + "/" + GH_REPO + "/git/blobs", token, { content: monthsB64, encoding: "base64" })
+      ]).then(function(bs){ return { ctx: ctx, db: bs[0].sha, mb: bs[1].sha }; });
     })
     .then(function(x) {
       admStatus("③ 创建提交…", "run");
-      return ghApi("POST", "/repos/" + GH_OWNER + "/" + GH_REPO + "/git/trees", token,
-        { base_tree: x.ctx.baseTree, tree: [{ path: "data.js", mode: "100644", type: "blob", sha: x.blob }] })
-        .then(function(tree){ return { ctx: x.ctx, tree: tree.sha }; });
+      return ghApi("POST", "/repos/" + GH_OWNER + "/" + GH_REPO + "/git/trees", token, {
+        base_tree: x.ctx.baseTree,
+        tree: [
+          { path: "data.js", mode: "100644", type: "blob", sha: x.db },
+          { path: "months.js", mode: "100644", type: "blob", sha: x.mb }
+        ]
+      }).then(function(tree){ return { ctx: x.ctx, tree: tree.sha }; });
     })
     .then(function(x) {
       return ghApi("POST", "/repos/" + GH_OWNER + "/" + GH_REPO + "/git/commits", token,
@@ -1040,7 +1085,7 @@ function deployDataJs() {
       localStorage.setItem("gh_tool_token", token);
       admStatus('✓ 部署成功！提交 ' + sha.slice(0, 7) + '，约 1~2 分钟线上生效。<a href="https://' + GH_OWNER.toLowerCase() + '.github.io/' + GH_REPO + '/" target="_blank">打开线上看板</a>', "ok");
     })
-    .catch(function(e){ admStatus("✗ 部署失败：" + (e.message || e) + "（可改用「下载 data.js」手动上传）", "bad"); })
+    .catch(function(e){ admStatus("✗ 部署失败：" + (e.message || e) + "（可改用「下载」手动上传）", "bad"); })
     .finally(function(){ btn.disabled = false; });
 }
 
