@@ -10,13 +10,13 @@
 (function() {
   var LIBS = [
     { key: "xlsx_v0185", check: function(){ return typeof XLSX !== "undefined"; }, urls: [
-      location.origin + location.pathname.replace(/[^/]*$/, "") + "lib/xlsx.full.min.js",
+      "lib/xlsx.full.min.js",
       "https://registry.npmmirror.com/xlsx/0.18.5/files/dist/xlsx.full.min.js",
       "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js",
       "https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"
     ]},
     { key: "echarts_v550", check: function(){ return typeof echarts !== "undefined"; }, urls: [
-      location.origin + location.pathname.replace(/[^/]*$/, "") + "lib/echarts.min.js",
+      "lib/echarts.min.js",
       "https://registry.npmmirror.com/echarts/5.5.0/files/dist/echarts.min.js",
       "https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js",
       "https://cdnjs.cloudflare.com/ajax/libs/echarts/5.5.0/echarts.min.js"
@@ -182,25 +182,11 @@
   </header>
 
   <div id="importBar">
-    <span>每日更新：导入新的业绩 Excel 即可自动刷新全部指标</span>
-    <button onclick="toggleImportPanel()">📥 导入数据 Excel</button>
+    <span>每日更新：导入新的业绩 Excel 即可自动刷新全部指标（数据已内置，打开即显示）</span>
+    <button onclick="document.getElementById('fileInput').click()">📥 导入数据 Excel</button>
   </div>
-
-  <div id="importPanel" style="display:none">
-    <div class="row">
-      <input type="file" id="fileInput" accept=".xlsx,.xls">
-    </div>
-    <div class="row">
-      <span class="hint">GitHub Token（仅需首次填写，保存在你自己浏览器中，不会展示给其他访客）：</span>
-    </div>
-    <div class="row">
-      <input type="password" id="tokenInput" placeholder="粘贴 GitHub Token（需要该仓库的 Contents 写权限）">
-      <button class="primary" id="pushBtn" onclick="pushToGithub()" disabled>推送到 GitHub（更新线上看板）</button>
-    </div>
-    <div class="row"><span class="hint">Token 获取：GitHub → Settings → Developer settings → Personal access tokens → Fine-grained tokens → 生成时仅勾选 revenue-dashboard 仓库的 Contents: Read and write 权限。</span></div>
-    <div id="importPreview"></div>
-    <div id="importStatus"></div>
-  </div>
+  <input type="file" id="fileInput" accept=".xlsx,.xls" style="display:none">
+  <div id="importStatus" style="margin-bottom:14px;font-size:13px"></div>
 
   <div class="tabs">
     <div class="tab active" id="tabDaily" onclick="switchTab('daily')">每日看板</div>
@@ -266,6 +252,7 @@
   </div>
 </div>
 
+<script src="data.js"></script>
 <script>
 var METRICS = [
   { key: "gmv",       name: "总GMV",          unit: "元", fmt: function(v){ return v.toLocaleString("zh-CN", {minimumFractionDigits: 2, maximumFractionDigits: 2}); } },
@@ -747,24 +734,14 @@ function monthFileLabel(name) {
 }
 function initMonthPicker() {
   var sel = document.getElementById("monthSelect");
-  if (!sel || sel.options.length) return;
+  if (!sel) return;
+  sel.options.length = 0;
   var opt = document.createElement("option");
   opt.value = "__current__"; opt.textContent = "当月（最新）";
   sel.appendChild(opt);
-  // 优先读仓库清单 months.json（["2026-11.xlsx", ...]），失败再退回 GitHub API
-  fetch("months.json?ts=" + Date.now())
-    .then(function(r){ if (!r.ok) throw 0; return r.json(); })
-    .then(function(names) {
-      addMonthOptions(sel, Array.isArray(names) ? names : []);
-    })
-    .catch(function() {
-      fetch("https://api.github.com/repos/Meu-yulu/revenue-dashboard/contents")
-        .then(function(r){ return r.ok ? r.json() : []; })
-        .then(function(list) {
-          if (!Array.isArray(list)) return;
-          addMonthOptions(sel, list.map(function(f){ return f.name; }));
-        }).catch(function(){});
-    });
+  var emb = window.REVENUE_EMBED || {};
+  var names = emb.monthOrder || Object.keys(emb.months || {});
+  addMonthOptions(sel, names);
 }
 function addMonthOptions(sel, names) {
   names.filter(function(n){ return /^\d{4}-\d{1,2}\.xlsx$/i.test(n); })
@@ -779,15 +756,15 @@ function onMonthChange() {
   var v = document.getElementById("monthSelect").value;
   if (v === "__current__") { renderMonthView(CUR_WB, "当月"); return; }
   if (MONTH_CACHE[v]) { renderMonthView(MONTH_CACHE[v], monthFileLabel(v)); return; }
+  var emb = window.REVENUE_EMBED || {};
+  var b64 = emb.months && emb.months[v];
+  if (!b64) { renderMonthView(CUR_WB, "当月"); return; }
   document.getElementById("monthViewLabel").textContent = "加载中…";
-  fetch(v + "?ts=" + Date.now())
-    .then(function(r){ if (!r.ok) throw new Error("load fail"); return r.arrayBuffer(); })
-    .then(function(buf) {
-      var wb = XLSX.read(buf, { type: "array" });
-      MONTH_CACHE[v] = wb;
-      renderMonthView(wb, monthFileLabel(v));
-    })
-    .catch(function(){ renderMonthView(CUR_WB, "当月"); });
+  try {
+    var wb = readEmbeddedWB(b64);
+    MONTH_CACHE[v] = wb;
+    renderMonthView(wb, monthFileLabel(v));
+  } catch (e) { renderMonthView(CUR_WB, "当月"); }
 }
 
 function renderDaily() {
@@ -812,203 +789,117 @@ function renderDaily() {
   orgTable("topTodayTable", day.orgs);
 }
 
-function bootMain() {
-if (window.__booted) return; window.__booted = true;
-fetch(FILE + "?ts=" + Date.now())
-  .then(function(res) { if (!res.ok) throw new Error("找不到 " + FILE); return res.arrayBuffer(); })
-  .then(function(buf) {
-    var wb = XLSX.read(buf, { type: "array" });
-    var targets = parseTargets(wb) || { regions: [], has19980: false };
-    REGION_ORDER = targets.regions.map(function(r){ return r.name; });
-    TGT = { gmv: 0, preferred: 0, activated: 0, item19980: 0 };
-    targets.regions.forEach(function(r) {
-      TGT.gmv += r.gmv; TGT.preferred += r.preferred; TGT.activated += r.activated;
-      if (r.item19980 != null) TGT.item19980 += r.item19980;
-    });
+function b64ToU8(b64) {
+  var bin = atob(b64), n = bin.length, u = new Uint8Array(n);
+  for (var i = 0; i < n; i++) u[i] = bin.charCodeAt(i);
+  return u;
+}
+function readEmbeddedWB(b64) { return XLSX.read(b64ToU8(b64), { type: "array" }); }
 
-    // 所有日达成工作表（按日期排序）
-    DAILY = wb.SheetNames
-      .filter(function(n){ return n.indexOf("日达成") >= 0 && sheetDate(n); })
-      .map(function(n){ return { name: n, date: sheetDate(n), orgs: parseDetail(wb, n) || [], sum: parseSummary(wb, n) || {} }; })
-      .sort(function(a, b){ return (a.date.m - b.date.m) || (a.date.d - b.date.d); });
-    if (!DAILY.length) throw new Error("未找到「日达成」工作表");
-
-    // 月累计
-    var accName = wb.SheetNames.find(function(n){ return n.indexOf("累计") >= 0; });
-    ACC_ORGS = accName ? (parseDetail(wb, accName) || []) : [];
-    ACC_MAP = byRegion(ACC_ORGS, REGION_ORDER);
-    ACC_TOTALS = sumOf(ACC_MAP);
-
-    // 按月目标÷当月天数拆解日目标（天数按最新数据所在月份计算）
-    var monthOfData = DAILY[DAILY.length - 1].date.m;
-    DAYS_IN_MONTH = new Date(new Date().getFullYear(), monthOfData, 0).getDate();
-
-    // 分区目标表：分区日目标 = 分区月目标÷当月天数
-    RT = {};
-    targets.regions.forEach(function(r) { RT[r.name] = r; });
-    RT_DAILY = {};
-    Object.keys(RT).forEach(function(g) {
-      RT_DAILY[g] = {
-        gmv: Math.round((RT[g].gmv || 0) / DAYS_IN_MONTH),
-        preferred: Math.round((RT[g].preferred || 0) / DAYS_IN_MONTH),
-        activated: Math.ceil((RT[g].activated || 0) / DAYS_IN_MONTH),
-        item19980: 0
-      };
-    });
-
-    // 全区日目标 = 各分区日目标之和（与分区表口径一致）
-    DAILY_TGT = { gmv: 0, preferred: 0, activated: 0, item19980: 0 };
-    Object.keys(RT_DAILY).forEach(function(g) {
-      DAILY_TGT.gmv += RT_DAILY[g].gmv;
-      DAILY_TGT.preferred += RT_DAILY[g].preferred;
-      DAILY_TGT.activated += RT_DAILY[g].activated;
-    });
-
-    var has19980 = targets.has19980 ||
-      ACC_ORGS.some(function(o){ return o.item19980 !== 0; }) ||
-      DAILY.some(function(d){ return d.orgs.some(function(o){ return o.item19980 !== 0; }); });
-
-    document.getElementById("loading").style.display = "none";
-    document.getElementById("content").style.display = "";
-    document.getElementById("updateInfo").textContent = "数据来源：" + FILE + "（已收录 " + DAILY.length + " 天日达成数据）";
-
-    // 日期选择器（默认最新一天）
-    var sel = document.getElementById("dateSelect");
-    DAILY.forEach(function(d, i) {
-      var opt = document.createElement("option");
-      opt.value = i;
-      opt.textContent = d.date.m + "月" + d.date.d + "日" + (i === DAILY.length - 1 ? "（最新）" : "");
-      sel.appendChild(opt);
-    });
-    sel.value = String(DAILY.length - 1);
-    renderDaily();
-
-    // 月度总看板（含历史月份筛选支持）
-    CUR_WB = wb;
-    renderMonthView(wb, "当月");
-    initMonthPicker();
-  })
-  .catch(function(e) {
-    document.getElementById("loading").innerHTML = '<span class="err">数据加载失败：' + e.message + '。请确认 Excel 文件已上传且工作表结构未变。</span>';
+function loadWorkbook(wb, sourceLabel) {
+  var targets = parseTargets(wb) || { regions: [], has19980: false };
+  REGION_ORDER = targets.regions.map(function(r){ return r.name; });
+  TGT = { gmv: 0, preferred: 0, activated: 0, item19980: 0 };
+  targets.regions.forEach(function(r) {
+    TGT.gmv += r.gmv; TGT.preferred += r.preferred; TGT.activated += r.activated;
+    if (r.item19980 != null) TGT.item19980 += r.item19980;
   });
+
+  // 所有日达成工作表（按日期排序）
+  DAILY = wb.SheetNames
+    .filter(function(n){ return n.indexOf("日达成") >= 0 && sheetDate(n); })
+    .map(function(n){ return { name: n, date: sheetDate(n), orgs: parseDetail(wb, n) || [], sum: parseSummary(wb, n) || {} }; })
+    .sort(function(a, b){ return (a.date.m - b.date.m) || (a.date.d - b.date.d); });
+  if (!DAILY.length) throw new Error("未找到「日达成」工作表");
+
+  // 月累计
+  var accName = wb.SheetNames.find(function(n){ return n.indexOf("累计") >= 0; });
+  ACC_ORGS = accName ? (parseDetail(wb, accName) || []) : [];
+  ACC_MAP = byRegion(ACC_ORGS, REGION_ORDER);
+  ACC_TOTALS = sumOf(ACC_MAP);
+
+  // 按月目标÷当月天数拆解日目标（天数按最新数据所在月份计算）
+  var monthOfData = DAILY[DAILY.length - 1].date.m;
+  DAYS_IN_MONTH = new Date(new Date().getFullYear(), monthOfData, 0).getDate();
+
+  RT = {};
+  targets.regions.forEach(function(r) { RT[r.name] = r; });
+  RT_DAILY = {};
+  Object.keys(RT).forEach(function(g) {
+    RT_DAILY[g] = {
+      gmv: Math.round((RT[g].gmv || 0) / DAYS_IN_MONTH),
+      preferred: Math.round((RT[g].preferred || 0) / DAYS_IN_MONTH),
+      activated: Math.ceil((RT[g].activated || 0) / DAYS_IN_MONTH),
+      item19980: 0
+    };
+  });
+
+  DAILY_TGT = { gmv: 0, preferred: 0, activated: 0, item19980: 0 };
+  Object.keys(RT_DAILY).forEach(function(g) {
+    DAILY_TGT.gmv += RT_DAILY[g].gmv;
+    DAILY_TGT.preferred += RT_DAILY[g].preferred;
+    DAILY_TGT.activated += RT_DAILY[g].activated;
+  });
+
+  document.getElementById("loading").style.display = "none";
+  document.getElementById("content").style.display = "";
+  document.getElementById("updateInfo").textContent = "数据来源：" + (sourceLabel || "内置数据") + "（已收录 " + DAILY.length + " 天日达成数据）";
+
+  // 日期选择器（默认最新一天）
+  var sel = document.getElementById("dateSelect");
+  sel.innerHTML = "";
+  DAILY.forEach(function(d, i) {
+    var opt = document.createElement("option");
+    opt.value = i;
+    opt.textContent = d.date.m + "月" + d.date.d + "日" + (i === DAILY.length - 1 ? "（最新）" : "");
+    sel.appendChild(opt);
+  });
+  sel.value = String(DAILY.length - 1);
+  renderDaily();
+
+  // 月度总看板（含历史月份筛选支持）
+  CUR_WB = wb;
+  renderMonthView(wb, "当月");
+  initMonthPicker();
+}
+function bootMain() {
+  if (window.__booted) return; window.__booted = true;
+  try {
+    var emb = window.REVENUE_EMBED;
+    if (!emb || !emb.current || !emb.current.b64) throw new Error("未找到内置数据，请点击右上角导入 Excel");
+    var wb = readEmbeddedWB(emb.current.b64);
+    loadWorkbook(wb, emb.current.name || FILE);
+  } catch (e) {
+    document.getElementById("loading").innerHTML = '<span class="err">数据加载失败：' + (e.message || e) + '</span>';
+  }
 }
 window.__bootMain = bootMain;
 if (window.__libsReady) bootMain();
-// ===== 管理员/观看者权限控制：观看者隐藏导入与推送功能 =====
-(function() {
-  var isAdmin = /[?&#]admin/.test(location.href);
-  if (!isAdmin) {
-    var bar = document.getElementById("importBar");
-    var panel = document.getElementById("importPanel");
-    if (bar) bar.style.display = "none";
-    if (panel) panel.style.display = "none";
-    window.pushToGithub = function() {};
-  }
-})();
-
-// ===== 数据导入与推送 =====
-var REPO = "Meu-yulu/revenue-dashboard";
-var DATA_FILE = "每日业绩.xlsx";
-var IMPORT_FILE = null, IMPORT_WB = null;
-
-function toggleImportPanel() {
-  var p = document.getElementById("importPanel");
-  p.style.display = p.style.display === "none" ? "" : "none";
-  var saved = localStorage.getItem("gh_token");
-  if (saved) document.getElementById("tokenInput").placeholder = "已保存 Token（" + saved.slice(0, 4) + "…），可直接推送；如需更换请重新粘贴";
-}
-
+// ===== 导入：解析新 Excel 后在前端直接刷新（无需服务器 / Token） =====
 document.getElementById("fileInput").addEventListener("change", function(e) {
   var f = e.target.files[0];
   if (!f) return;
-  IMPORT_FILE = f;
   var st = document.getElementById("importStatus");
-  st.textContent = ""; st.className = "";
+  st.textContent = "正在解析 " + f.name + " …"; st.className = "";
   var reader = new FileReader();
   reader.onload = function(ev) {
     try {
-      IMPORT_WB = XLSX.read(new Uint8Array(ev.target.result), { type: "array" });
-      var daySheets = IMPORT_WB.SheetNames.filter(function(n){ return n.indexOf("日达成") >= 0 && sheetDate(n); });
-      var accName = IMPORT_WB.SheetNames.find(function(n){ return n.indexOf("累计") >= 0; });
-      var tgtName = IMPORT_WB.SheetNames.find(function(n){ return n.indexOf("目标") >= 0; });
-      var summary = '<div class="preview-box">已解析：<b>' + f.name + '</b>（' + (f.size/1024).toFixed(0) + ' KB）<br>' +
-        '工作表：' + IMPORT_WB.SheetNames.join("、") + '<br>' +
-        '目标表：' + (tgtName ? "✓" : "✗ 未找到") + ' ／ 累计表：' + (accName ? "✓" : "✗ 未找到") +
-        ' ／ 日达成表：' + (daySheets.length ? daySheets.length + " 天" : "✗ 未找到");
-      if (daySheets.length) {
-        var last = daySheets.map(sheetDate).sort(function(a,b){ return (a.m-b.m)||(a.d-b.d); }).pop();
-        summary += '（最新 ' + last.m + "月" + last.d + "日）";
-      }
-      summary += '</div>';
-      document.getElementById("importPreview").innerHTML = summary;
-      var ok = tgtName && accName && daySheets.length;
-      document.getElementById("pushBtn").disabled = !ok;
-      if (!ok) { st.textContent = "文件结构不完整，无法推送"; st.className = "bad"; }
-      else { st.textContent = "解析成功，可推送"; st.className = "ok"; }
+      var wb = XLSX.read(new Uint8Array(ev.target.result), { type: "array" });
+      var daySheets = wb.SheetNames.filter(function(n){ return n.indexOf("日达成") >= 0 && sheetDate(n); });
+      if (!daySheets.length) throw new Error("未找到「日达成」工作表，请检查文件结构");
+      MONTH_CACHE = {};
+      loadWorkbook(wb, f.name);
+      st.textContent = "✓ 导入成功：" + f.name + "（" + daySheets.length + " 天日达成数据），看板已刷新";
+      st.className = "ok";
+      window.scrollTo(0, 0);
     } catch (err) {
-      IMPORT_WB = null;
-      document.getElementById("importPreview").innerHTML = "";
-      document.getElementById("pushBtn").disabled = true;
-      st.textContent = "文件解析失败：" + err.message; st.className = "bad";
+      st.textContent = "✗ 解析失败：" + (err.message || err);
+      st.className = "bad";
     }
   };
   reader.readAsArrayBuffer(f);
+  e.target.value = "";
 });
-
-function u8ToB64(u8) {
-  var s = "", CH = 0x8000;
-  for (var i = 0; i < u8.length; i += CH) {
-    s += String.fromCharCode.apply(null, u8.subarray(i, i + CH));
-  }
-  return btoa(s);
-}
-function ghHeaders(token) {
-  return { "Authorization": "Bearer " + token, "Accept": "application/vnd.github+json" };
-}
-function importStatus(text, cls) {
-  var st = document.getElementById("importStatus");
-  st.textContent = text; st.className = cls || "";
-}
-
-function pushToGithub() {
-  if (!IMPORT_FILE || !IMPORT_WB) return;
-  var token = (document.getElementById("tokenInput").value || "").trim() || localStorage.getItem("gh_token");
-  if (!token) { importStatus("请先粘贴 GitHub Token", "bad"); return; }
-  var btn = document.getElementById("pushBtn");
-  btn.disabled = true;
-  importStatus("正在获取远端文件信息…");
-  fetch("https://api.github.com/repos/" + REPO + "/contents/" + encodeURIComponent(DATA_FILE), { headers: ghHeaders(token) })
-    .then(function(r) {
-      if (r.status === 401 || r.status === 403) throw new Error("Token 无效或无该仓库写权限，请重新生成并粘贴");
-      if (r.status === 404) return null;
-      if (!r.ok) throw new Error("读取远端失败（" + r.status + "），请稍后重试");
-      return r.json();
-    })
-    .then(function(meta) {
-      importStatus("正在上传新数据…");
-      return IMPORT_FILE.arrayBuffer().then(function(buf) {
-        var body = {
-          message: "每日数据更新 " + new Date().toLocaleString("zh-CN", { hour12: false }),
-          content: u8ToB64(new Uint8Array(buf))
-        };
-        if (meta && meta.sha) body.sha = meta.sha;
-        return fetch("https://api.github.com/repos/" + REPO + "/contents/" + encodeURIComponent(DATA_FILE), {
-          method: "PUT", headers: ghHeaders(token), body: JSON.stringify(body)
-        });
-      });
-    })
-    .then(function(r) {
-      if (r.status === 401 || r.status === 403) throw new Error("Token 无效或无写权限");
-      if (!r.ok) return r.json().then(function(j){ throw new Error("推送失败（" + r.status + "）：" + (j.message || "")); });
-      localStorage.setItem("gh_token", token);
-      importStatus("✓ 推送成功！看板将在约 1 分钟后自动更新，正在刷新页面…", "ok");
-      setTimeout(function(){ location.reload(); }, 2000);
-    })
-    .catch(function(e) {
-      importStatus(e.message || "推送失败，请重试", "bad");
-      btn.disabled = false;
-    });
-}
 
 window.addEventListener("resize", function() {
   (echarts.instances || []).forEach(function(c){ c.resize(); });
