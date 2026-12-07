@@ -10,7 +10,7 @@
 // XLSX 就绪后启动数据解析；ECharts 不阻塞首屏，加载完成后再补画图表。
 (function() {
   var LIBS = [
-    { key: "xlsx_v0185", critical: true, check: function(){ return typeof XLSX !== "undefined"; }, urls: [
+    { key: "xlsx_v0185", critical: false, check: function(){ return typeof XLSX !== "undefined"; }, urls: [
       "lib/xlsx.full.min.js",
       "https://registry.npmmirror.com/xlsx/0.18.5/files/dist/xlsx.full.min.js",
       "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js",
@@ -34,9 +34,18 @@
     else window.__echartsReady = true;
   }
   function onLibOk(lib) {
+    if (lib.key === "xlsx_v0185") {
+      window.__xlsxReady = true;
+      if (window.__onXlsxReady) window.__onXlsxReady();
+      return;
+    }
     if (lib.critical) maybeBoot(); else onEchartsReady();
   }
   function onLibFail(lib) {
+    if (lib.key === "xlsx_v0185" && window.__bootWaitingForXlsx) {
+      var el = document.getElementById("loading");
+      if (el) el.innerHTML = '<span class="err">数据解析库加载失败，请检查网络后刷新重试。</span>';
+    }
     if (lib.critical) {
       var el = document.getElementById("loading");
       if (el) el.innerHTML = '<span class="err">数据解析库加载失败，请检查网络后刷新重试。</span>';
@@ -293,6 +302,7 @@ function colIndex(headers, candidates) {
 }
 var SHEET_ROWS_CACHE = typeof WeakMap !== "undefined" ? new WeakMap() : null;
 function sheetRows(ws) {
+  if (Array.isArray(ws)) return ws.filter(function(row) { return row.some(function(v){ return String(v).trim() !== ""; }); });
   if (SHEET_ROWS_CACHE && SHEET_ROWS_CACHE.has(ws)) return SHEET_ROWS_CACHE.get(ws);
   var data = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "" });
   var rows = data.filter(function(row) { return row.some(function(v){ return String(v).trim() !== ""; }); });
@@ -830,6 +840,19 @@ function b64ToU8(b64) {
   return u;
 }
 function readEmbeddedWB(b64) { return XLSX.read(b64ToU8(b64), { type: "array" }); }
+function workbookFromRows(rowsBySheet) {
+  var names = Object.keys(rowsBySheet || {});
+  var sheets = {};
+  names.forEach(function(name){ sheets[name] = rowsBySheet[name]; });
+  return { SheetNames: names, Sheets: sheets };
+}
+function serializeWorkbookRows(wb) {
+  var rows = {};
+  wb.SheetNames.forEach(function(name) {
+    rows[name] = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, defval: "" });
+  });
+  return rows;
+}
 
 function ensureMonths(cb) {
   if (window.REVENUE_MONTHS) { cb(); return; }
@@ -917,21 +940,40 @@ function loadWorkbook(wb, sourceLabel) {
   }
 }
 function bootMain() {
-  if (window.__booted) return; window.__booted = true;
+  if (window.__booted || window.__bootStarting) return;
   try {
     var emb = window.REVENUE_EMBED;
-    if (!emb || !emb.current || !emb.current.b64) throw new Error("未找到内置数据，请点击右上角导入 Excel");
+    if (!emb || !emb.current || (!emb.current.rows && !emb.current.b64)) throw new Error("未找到内置数据，请点击右上角导入 Excel");
+    window.__bootStarting = true;
+    if (emb.current.rows) {
+      window.__booted = true;
+      loadWorkbook(workbookFromRows(emb.current.rows), emb.current.name || FILE);
+      return;
+    }
+    if (typeof XLSX === "undefined") {
+      window.__bootWaitingForXlsx = true;
+      window.__bootStarting = false;
+      return;
+    }
+    window.__booted = true;
     var wb = readEmbeddedWB(emb.current.b64);
     loadWorkbook(wb, emb.current.name || FILE);
   } catch (e) {
+    window.__bootStarting = false;
     document.getElementById("loading").innerHTML = '<span class="err">数据加载失败：' + (e.message || e) + '</span>';
   }
 }
 window.__bootMain = bootMain;
-if (window.__libsReady) bootMain();
+window.__onXlsxReady = function() {
+  if (window.__bootWaitingForXlsx) {
+    window.__bootWaitingForXlsx = false;
+    bootMain();
+  }
+};
+bootMain();
 // ===== 管理员模式（?admin）：数据更新 + 一键部署；普通访客不显示 =====
 var IS_ADMIN = /[?&#]admin/.test(location.href);
-var currentFile = { name: "", b64: "" };
+var currentFile = { name: "", b64: "", rows: null };
 var extraMonths = {};
 
 function bufToB64(buf) {
@@ -962,8 +1004,9 @@ function admStatus(html, cls) {
     reader.onload = function(ev) {
       try {
         var buf = ev.target.result;
-        currentFile = { name: f.name, b64: bufToB64(buf) };
+        if (typeof XLSX === "undefined") throw new Error("Excel 解析库仍在加载，请稍后重新选择文件");
         var wb = XLSX.read(new Uint8Array(buf), { type: "array" });
+        currentFile = { name: f.name, b64: bufToB64(buf), rows: serializeWorkbookRows(wb) };
         var hasTgt = wb.SheetNames.some(function(n){ return n.indexOf("目标") >= 0; });
         var hasAcc = wb.SheetNames.some(function(n){ return n.indexOf("累计") >= 0; });
         var days = wb.SheetNames.filter(function(n){ return n.indexOf("日达成") >= 0 && sheetDate(n); });
@@ -980,7 +1023,7 @@ function admStatus(html, cls) {
         loadWorkbook(wb, f.name);   // 本地实时预览
         admStatus(ok ? "已加载并预览，可直接下载或部署" : "结构不完整，仍可尝试部署", ok ? "ok" : "bad");
       } catch (err) {
-        currentFile = { name: "", b64: "" };
+        currentFile = { name: "", b64: "", rows: null };
         if (info) info.innerHTML = '<span class="bad">读取失败：' + err.message + '</span>';
         admStatus("", "");
       }
@@ -1011,7 +1054,7 @@ function buildDataJs() {
   Object.keys(extraMonths).forEach(function(k){ if (keys.indexOf(k) < 0) keys.push(k); });
   keys.sort();
   var lines = ["window.REVENUE_EMBED = {"];
-  lines.push('  current: { name: ' + JSON.stringify(currentFile.name) + ', b64: "' + currentFile.b64 + '" },');
+  lines.push('  current: { name: ' + JSON.stringify(currentFile.name) + ', b64: "' + currentFile.b64 + '", rows: ' + JSON.stringify(currentFile.rows || null) + ' },');
   lines.push('  monthOrder: ' + JSON.stringify(keys));
   lines.push("};");
   return lines.join("\n") + "\n";
