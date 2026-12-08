@@ -104,6 +104,13 @@
   #importStatus.bad { color: var(--red); font-weight: 600; }
   .preview-box { background: #f4f8f5; border-radius: 8px; padding: 10px 12px; margin-top: 8px; line-height: 1.7; }
   @media (max-width: 640px) { .table-scroll { max-height: 60vh; } }
+  .scope-note {
+    background: #f4f8f5; border: 1px solid var(--card-border); border-radius: 10px;
+    padding: 12px 16px; margin: 10px 0 4px; font-size: 12.5px; color: #4a5c53; line-height: 1.9;
+  }
+  .scope-note b { color: var(--deep); }
+  .card .sub-lines { margin-top: 8px; font-size: 12.5px; color: var(--muted); line-height: 1.9; }
+  .card .sub-lines b { color: var(--text); font-weight: 600; }
   .loading { text-align: center; color: var(--muted); padding: 60px 0; font-size: 14px; }
   .err { color: var(--red); }
   @media (max-width: 640px) { body { padding: 12px; } .card .value { font-size: 24px; } }
@@ -151,8 +158,16 @@
         <select id="dateSelect" onchange="renderDaily()"></select>
       </div>
 
-      <div class="section-title">当日情况 · 全区合计（<span id="todayDate"></span>）· 日目标按月目标÷<span id="daysInMonthLabel"></span>天拆解</div>
+      <div class="scope-note">
+        <div>📊 <b>统计口径：</b>会客厅体系 = 标准会客厅 + 未挂靠标准的卫星会客厅；总平台 = 会客厅 + 非会客厅；各大区业绩 = 该区标准会客厅 + 该区未挂靠标准的卫星会客厅。</div>
+        <div>👥 <b>新增激活分享官：</b>通过邀请码注册成功，并至少有一笔订单的分享官（含自购、带货、下单后退货退款等）。</div>
+      </div>
+
+      <div class="section-title">当日情况 · 会客厅体系（<span id="todayDate"></span>）· 日目标按月目标÷<span id="daysInMonthLabel"></span>天拆解</div>
       <div class="grid4" id="todayCards"></div>
+
+      <div class="section-title">当日总平台指标（会客厅 + 非会客厅）</div>
+      <div class="grid4" id="platformCards"></div>
 
       <div class="section-title">当日分区完成进度（<span id="todayDate2"></span>，日目标=分区月目标÷当月天数）</div>
       <div class="card"><div style="overflow-x:auto"><table id="regionTodayTable"></table></div></div>
@@ -272,23 +287,35 @@ function parseDetailRaw(wb, sheetName) {
     org:       colIndex(headers, ["组织", "会客厅"]),
     gmv:       colIndex(headers, ["总GMV"]),
     preferred: colIndex(headers, ["优选品GMV"]),
+    share: colIndex(headers, ["新增分享官", "新增分享"]),
     activated: colIndex(headers, ["新增激活"]),
     item19980: colIndex(headers, ["19980"])
   };
   if (ci.gmv < 0) return null;
   var orgs = [];
+  var totalRow = null, subtotalRow = null;
   for (var r = hIdx + 1; r < rows.length; r++) {
     var name = String(rows[r][ci.org] || "").trim();
     if (!name) continue;
-    orgs.push({
+    var rec = {
       org: name,
       region: ci.region >= 0 ? String(rows[r][ci.region] || "").trim() : "",
       gmv: Number(rows[r][ci.gmv]) || 0,
       preferred: ci.preferred >= 0 ? (Number(rows[r][ci.preferred]) || 0) : 0,
+      share: ci.share >= 0 ? (Number(rows[r][ci.share]) || 0) : 0,
       activated: ci.activated >= 0 ? (Number(rows[r][ci.activated]) || 0) : 0,
       item19980: ci.item19980 >= 0 ? (Number(rows[r][ci.item19980]) || 0) : 0
-    });
+    };
+    // 汇总行（大区为 - 或空）不计入分区明细，单独保存
+    if (!rec.region || rec.region === "-" || rec.region === "—") {
+      if (name.indexOf("总平台") >= 0) totalRow = rec;
+      else if (name.replace(/\s/g, "") === "会客厅" || name.indexOf("会客厅合计") >= 0) subtotalRow = rec;
+      continue;
+    }
+    orgs.push(rec);
   }
+  orgs.__total = totalRow;
+  orgs.__subtotal = subtotalRow;
   return orgs;
 }
 function sheetDate(name) {
@@ -347,7 +374,7 @@ function monthCard(m, totals, target, show) {
     '<div class="progress-bar"><div class="progress-fill" style="width:' + Math.min(p, 100).toFixed(1) + '%;background:' + c + '"></div></div>' +
     '<div class="progress-text"><span style="color:' + c + ';font-weight:600">完成 ' + p.toFixed(1) + '%</span><span>目标 ' + m.fmt(target) + '</span></div></div>';
 }
-function regionProgressTable(elId, regionOrder, tgtMap, map, showShare) {
+function regionProgressTable(elId, regionOrder, tgtMap, map, showShare, totalRow) {
   var pctCols = ["gmv", "preferred", "activated"];
   var meta = { gmv: METRICS[0], preferred: METRICS[1], activated: METRICS[2], item19980: METRICS[3] };
   var html = "<tr><th>区域</th>";
@@ -377,7 +404,7 @@ function regionProgressTable(elId, regionOrder, tgtMap, map, showShare) {
     if (showShare) html += "<td>" + (grandGmv > 0 ? ((v.gmv / grandGmv) * 100).toFixed(1) : "0") + "%</td>";
     html += "</tr>";
   });
-  html += "<tr class='total'><td>全区合计</td>";
+  html += "<tr class='total'><td>会客厅合计</td>";
   pctCols.forEach(function(k) {
     var tg = tgtSum[k], val = sum[k];
     var p = tg > 0 ? val / tg * 100 : -1;
@@ -388,6 +415,20 @@ function regionProgressTable(elId, regionOrder, tgtMap, map, showShare) {
   html += "<td>" + sum.item19980 + "</td>";
   if (showShare) html += "<td>100%</td>";
   html += "</tr>";
+  // 总平台口径（含直营等非会客厅渠道）
+  if (totalRow) {
+    html += "<tr class='total'><td>总平台合计</td>";
+    pctCols.forEach(function(k) {
+      var val = totalRow[k] || 0, tg = tgtSum[k];
+      var p = tg > 0 ? val / tg * 100 : -1;
+      var pc = p < 0 ? "#b6c5bc" : progressColor(p);
+      html += "<td>" + meta[k].fmt(val) + "</td><td>—</td>" +
+        '<td class="pct" style="color:' + pc + '">' + (p < 0 ? "—" : p.toFixed(1) + "%") + "</td>";
+    });
+    html += "<td>" + (totalRow.item19980 || 0) + "</td>";
+    if (showShare) html += "<td>—</td>";
+    html += "</tr>";
+  }
   document.getElementById(elId).innerHTML = html;
 }
 // 会客厅数据详情表（全量，表头可排序）
@@ -543,7 +584,7 @@ function renderMonthView(wb, label) {
   var accName = wb.SheetNames.find(function(n){ return n.indexOf("累计") >= 0; });
   var accOrgs = accName ? (parseDetail(wb, accName) || []) : [];
   var accMap = byRegion(accOrgs, order);
-  var accTotals = sumOf(accMap);
+  var accTotals = accOrgs.__total || sumOf(accMap);
   var daySheets = wb.SheetNames
     .filter(function(n){ return n.indexOf("日达成") >= 0 && sheetDate(n); })
     .map(function(n){ return { name: n, date: sheetDate(n) }; })
@@ -553,7 +594,8 @@ function renderMonthView(wb, label) {
     accOrgs.some(function(o){ return o.item19980 !== 0; }) ||
     dayOrgsAll.some(function(orgs){ return orgs.some(function(o){ return o.item19980 !== 0; }); });
   M_TREND_DAYS = daySheets.map(function(s) {
-    var t = sumOf(byRegion(parseDetail(wb, s.name) || [], order));
+    var orgs = parseDetail(wb, s.name) || [];
+    var t = orgs.__total || sumOf(byRegion(orgs, order));
     return { label: s.date.m + "." + s.date.d, gmv: t.gmv, preferred: t.preferred, activated: t.activated };
   });
   M_ORDER = order; M_ACC_MAP = accMap;
@@ -563,7 +605,7 @@ function renderMonthView(wb, label) {
     var show = m.key !== "item19980" || has19980;
     return monthCard(m, accTotals, tgtTotals[m.key], show);
   }).join("");
-  regionProgressTable("regionMonthTable", order, rt, accMap, true);
+  regionProgressTable("regionMonthTable", order, rt, accMap, true, accOrgs.__total);
   orgTable("topTable", accOrgs);
   if (document.getElementById("viewMonth").style.display !== "none") drawMonthCharts();
 }
@@ -624,9 +666,50 @@ function renderDaily() {
   document.getElementById("todayDate2").textContent = dateStr;
   document.getElementById("daysInMonthLabel").textContent = DAYS_IN_MONTH;
   var map = byRegion(day.orgs, REGION_ORDER);
-  var totals = sumOf(map);
-  document.getElementById("todayCards").innerHTML = METRICS.map(function(m){ return todayCard(m, totals); }).join("");
-  regionProgressTable("regionTodayTable", REGION_ORDER, RT_DAILY, map, false);
+  var totals = day.orgs.__total || sumOf(map);
+  // ===== 会客厅体系卡片（以“会客厅”汇总行为准）=====
+  var subRaw = day.orgs.__subtotal;
+  var sub = subRaw || sumOf(map);
+  var non = {
+    gmv: (totals.gmv || 0) - (sub.gmv || 0),
+    preferred: (totals.preferred || 0) - (sub.preferred || 0),
+    share: (totals.share || 0) - (sub.share || 0),
+    activated: (totals.activated || 0) - (sub.activated || 0),
+    item19980: (totals.item19980 || 0) - (sub.item19980 || 0)
+  };
+  var money = function(v){ return (Number(v) || 0).toLocaleString("zh-CN", {maximumFractionDigits: 2}); };
+  var num = function(v){ return (Number(v) || 0).toLocaleString("zh-CN"); };
+  var tgt = DAILY_TGT || {};
+  var progLine = function(val, target, unit) {
+    if (!target) return '<div class="progress-text"><span>暂无目标，无法拆解日目标</span></div>';
+    var p = val / target * 100, c = progressColor(p);
+    return '<div class="progress-bar"><div class="progress-fill" style="width:' + Math.min(p, 100).toFixed(1) + '%;background:' + c + '"></div></div>' +
+      '<div class="progress-text"><span style="color:' + c + ';font-weight:600">完成 ' + p.toFixed(1) + '%</span><span>日目标 ' + num(target) + unit + '</span></div>';
+  };
+  var shareRate = (sub.share || 0) > 0 ? ((sub.activated || 0) / sub.share * 100).toFixed(1) : "—";
+  document.getElementById("todayCards").innerHTML =
+    '<div class="card"><div class="label">当日 总GMV</div><div class="value">' + money(sub.gmv) + '<small>元</small></div>' + progLine(sub.gmv, tgt.gmv, "元") + '</div>' +
+    '<div class="card"><div class="label">当日 优选品GMV</div><div class="value">' + money(sub.preferred) + '<small>元</small></div>' + progLine(sub.preferred, tgt.preferred, "元") + '</div>' +
+    '<div class="card"><div class="label">当日 新增分享官</div><div class="value">' + num(sub.share) + '<small>人</small></div>' +
+      '<div class="progress-text"><span>暂无目标，无法拆解日目标</span></div>' +
+      '<div class="sub-lines">新增激活率：<b>' + shareRate + '%</b>（激活 ' + num(sub.activated) + ' / 分享 ' + num(sub.share) + '）</div></div>' +
+    '<div class="card"><div class="label">当日 新增激活分享官</div><div class="value">' + num(sub.activated) + '<small>人</small></div>' + progLine(sub.activated, tgt.activated, "人") + '</div>' +
+    '<div class="card"><div class="label">当日 19980完成个数</div><div class="value">' + num(sub.item19980) + '<small>个</small></div>' +
+      '<div class="progress-text"><span>暂无目标，无法拆解日目标</span></div></div>';
+
+  // ===== 当日总平台指标（会客厅 + 非会客厅）=====
+  document.getElementById("platformCards").innerHTML =
+    '<div class="card"><div class="label">当日 总GMV</div><div class="value">' + money(totals.gmv) + '<small>元</small></div>' +
+      '<div class="sub-lines">会客厅：<b>' + money(sub.gmv) + '</b> 元<br>非会客厅：<b>' + money(non.gmv) + '</b> 元</div></div>' +
+    '<div class="card"><div class="label">当日 优选品GMV</div><div class="value">' + money(totals.preferred) + '<small>元</small></div>' +
+      '<div class="sub-lines">会客厅：<b>' + money(sub.preferred) + '</b> 元<br>非会客厅：<b>' + money(non.preferred) + '</b> 元</div></div>' +
+    '<div class="card"><div class="label">当日 新增分享官</div><div class="value">' + num(totals.share) + '<small>人</small></div>' +
+      '<div class="sub-lines">会客厅：<b>' + num(sub.share) + '</b> 人<br>非会客厅：<b>' + num(non.share) + '</b> 人</div></div>' +
+    '<div class="card"><div class="label">当日 新增激活分享官</div><div class="value">' + num(totals.activated) + '<small>人</small></div>' +
+      '<div class="sub-lines">会客厅：<b>' + num(sub.activated) + '</b> 人<br>非会客厅：<b>' + num(non.activated) + '</b> 人</div></div>' +
+    '<div class="card"><div class="label">当日 19980完成个数</div><div class="value">' + num(totals.item19980) + '<small>个</small></div>' +
+      '<div class="sub-lines">会客厅：<b>' + num(sub.item19980) + '</b> 个<br>非会客厅：<b>' + num(non.item19980) + '</b> 个</div></div>';
+  regionProgressTable("regionTodayTable", REGION_ORDER, RT_DAILY, map, false, day.orgs.__total);
   regionBarChart("regionTodayGmv", REGION_ORDER, map);
   orgTable("topTodayTable", day.orgs);
 }
