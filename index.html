@@ -336,6 +336,22 @@ function parseDetailRaw(wb, sheetName) {
     if (!rec.region || rec.region === "-" || rec.region === "—") continue;
     orgs.push(rec);
   }
+  // 兜底扫描整行，按“总平台/会客厅”标签提取底表汇总行。
+  function readSummaryRow(row) {
+    return {
+      org: "", region: "", attachment: "",
+      gmv: Number(row[ci.gmv]) || 0,
+      preferred: ci.preferred >= 0 ? (Number(row[ci.preferred]) || 0) : 0,
+      share: ci.share >= 0 ? (Number(row[ci.share]) || 0) : 0,
+      activated: ci.activated >= 0 ? (Number(row[ci.activated]) || 0) : 0,
+      item19980: ci.item19980 >= 0 ? (Number(row[ci.item19980]) || 0) : 0
+    };
+  }
+  rows.forEach(function(row) {
+    var labels = row.map(function(v){ return String(v == null ? "" : v).trim(); });
+    if (labels.indexOf("总平台") >= 0) totalRow = readSummaryRow(row);
+    if (labels.indexOf("会客厅") >= 0) subtotalRow = readSummaryRow(row);
+  });
   orgs.__total = totalRow;
   orgs.__subtotal = subtotalRow;
   return orgs;
