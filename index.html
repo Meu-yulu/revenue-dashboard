@@ -236,7 +236,7 @@ function parseTargets(wb) {
     region:    colIndex(headers, ["大区", "区域"]),
     gmv:       colIndex(headers, ["GMV总目标", "总目标"]),
     preferred: colIndex(headers, ["优选品GMV目标", "优选品"]),
-    activated: colIndex(headers, ["激活目标", "分享官激活"]),
+    activated: colIndex(headers, ["新增激活分享官目标", "激活目标", "分享官激活", "激活分享官"]),
     item19980: colIndex(headers, ["19980"])
   };
   var regions = [];
@@ -711,7 +711,7 @@ fetch(FILE + "?ts=" + Date.now())
 // ===== 数据导入与推送 =====
 var REPO = "Meu-yulu/revenue-dashboard";
 var DATA_FILE = "每日业绩.xlsx";
-var IMPORT_FILE = null, IMPORT_WB = null;
+var IMPORT_FILE = null, IMPORT_WB = null, IMPORT_COMPACT = null;
 
 function toggleImportPanel() {
   var p = document.getElementById("importPanel");
@@ -743,6 +743,13 @@ document.getElementById("fileInput").addEventListener("change", function(e) {
       }
       summary += '</div>';
       document.getElementById("importPreview").innerHTML = summary;
+      // 预计算压缩后体积（推送时会自动只保留有效数据行）
+      try {
+        var compact = XLSX.write(IMPORT_WB, { bookType: "xlsx", type: "array" });
+        IMPORT_COMPACT = compact;
+        document.getElementById("importPreview").innerHTML += '<div class="hint" style="margin-top:4px">推送时将自动压缩：' +
+          (f.size/1024).toFixed(0) + ' KB → ' + (compact.byteLength/1024).toFixed(0) + ' KB（仅保留有效数据，加载更快）</div>';
+      } catch (e) { IMPORT_COMPACT = null; }
       var ok = tgtName && accName && daySheets.length;
       document.getElementById("pushBtn").disabled = !ok;
       if (!ok) { st.textContent = "文件结构不完整，无法推送"; st.className = "bad"; }
@@ -787,8 +794,9 @@ function pushToGithub() {
       return r.json();
     })
     .then(function(meta) {
-      importStatus("正在上传新数据…");
-      return IMPORT_FILE.arrayBuffer().then(function(buf) {
+      importStatus("正在压缩并上传新数据…");
+      return Promise.resolve().then(function() {
+        var buf = IMPORT_COMPACT || XLSX.write(IMPORT_WB, { bookType: "xlsx", type: "array" });
         var body = {
           message: "每日数据更新 " + new Date().toLocaleString("zh-CN", { hour12: false }),
           content: u8ToB64(new Uint8Array(buf))
