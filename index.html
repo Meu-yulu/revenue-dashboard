@@ -84,7 +84,7 @@
   }
   .toggle-btn:hover { background: #dcefe6; }
   #importBar {
-    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+    display: none; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
     background: var(--deep); color: #fff; border-radius: 10px;
     padding: 10px 16px; margin-bottom: 16px; font-size: 13px;
   }
@@ -805,6 +805,12 @@ fetch(FILE + "?ts=" + Date.now())
 var REPO = "Meu-yulu/revenue-dashboard";
 var DATA_FILE = "每日业绩.xlsx";
 var IMPORT_FILE = null, IMPORT_WB = null, IMPORT_COMPACT = null;
+
+// 仅在管理员入口 ?admin 下显示 Excel 导入入口；普通访问者不显示
+var IS_ADMIN_VIEW = new URLSearchParams(window.location.search).has("admin");
+if (IS_ADMIN_VIEW) {
+  document.getElementById("importBar").style.display = "flex";
+}
 
 function toggleImportPanel() {
   var p = document.getElementById("importPanel");
