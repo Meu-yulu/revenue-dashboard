@@ -198,8 +198,11 @@
         <select id="monthSelect" onchange="onMonthChange()"></select>
       </div>
 
-      <div class="section-title"><span id="monthViewLabel">当月</span>累计完成进度 · 全区合计</div>
+      <div class="section-title"><span id="monthViewLabel">当月</span>累计完成进度 · 会客厅体系</div>
       <div class="grid4" id="monthCards"></div>
+
+      <div class="section-title"><span id="monthPlatformLabel">当月</span>总平台指标（会客厅 + 非会客厅）</div>
+      <div class="grid4" id="monthPlatformCards"></div>
 
       <div class="section-title">当月分区完成进度</div>
       <div class="card"><div style="overflow-x:auto"><table id="regionMonthTable"></table></div></div>
@@ -295,6 +298,7 @@ function parseDetailRaw(wb, sheetName) {
   var ci = {
     region:    colIndex(headers, ["大区", "区域"]),
     org:       colIndex(headers, ["组织", "会客厅"]),
+    attachment: colIndex(headers, ["挂靠情况", "挂靠"]),
     gmv:       colIndex(headers, ["总GMV"]),
     preferred: colIndex(headers, ["优选品GMV"]),
     share: colIndex(headers, ["新增分享官", "新增分享"]),
@@ -310,6 +314,7 @@ function parseDetailRaw(wb, sheetName) {
     var rec = {
       org: name,
       region: ci.region >= 0 ? String(rows[r][ci.region] || "").trim() : "",
+      attachment: ci.attachment >= 0 ? String(rows[r][ci.attachment] || "").trim() : "",
       gmv: Number(rows[r][ci.gmv]) || 0,
       preferred: ci.preferred >= 0 ? (Number(rows[r][ci.preferred]) || 0) : 0,
       share: ci.share >= 0 ? (Number(rows[r][ci.share]) || 0) : 0,
@@ -332,22 +337,30 @@ function sheetDate(name) {
   var m = name.match(/(\d{1,2})[\.月](\d{1,2})/);
   return m ? { m: Number(m[1]), d: Number(m[2]) } : null;
 }
+function isIncludedInRegion(o) {
+  var isSatellite = /（卫星）\s*$/.test(String(o.org || "").trim());
+  if (!isSatellite) return true; // 标准会客厅
+  return String(o.attachment || "").trim() === "无"; // 仅纳入未挂靠卫星会客厅
+}
 function byRegion(orgs, regionOrder) {
   var map = {};
-  regionOrder.forEach(function(r){ map[r] = { gmv: 0, preferred: 0, activated: 0, item19980: 0 }; });
+  regionOrder.forEach(function(r){ map[r] = { gmv: 0, preferred: 0, share: 0, activated: 0, item19980: 0 }; });
   orgs.forEach(function(o) {
+    if (!isIncludedInRegion(o)) return;
     var g = o.region || "未分区";
-    if (!map[g]) map[g] = { gmv: 0, preferred: 0, activated: 0, item19980: 0 };
+    if (!map[g]) map[g] = { gmv: 0, preferred: 0, share: 0, activated: 0, item19980: 0 };
     map[g].gmv += o.gmv; map[g].preferred += o.preferred;
-    map[g].activated += o.activated; map[g].item19980 += o.item19980;
+    map[g].share += o.share || 0; map[g].activated += o.activated;
+    map[g].item19980 += o.item19980;
   });
   return map;
 }
 function sumOf(map) {
-  var s = { gmv: 0, preferred: 0, activated: 0, item19980: 0 };
+  var s = { gmv: 0, preferred: 0, share: 0, activated: 0, item19980: 0 };
   Object.keys(map).forEach(function(k) {
     s.gmv += map[k].gmv; s.preferred += map[k].preferred;
-    s.activated += map[k].activated; s.item19980 += map[k].item19980;
+    s.share += map[k].share || 0; s.activated += map[k].activated;
+    s.item19980 += map[k].item19980;
   });
   return s;
 }
@@ -594,7 +607,8 @@ function renderMonthView(wb, label) {
   var accName = wb.SheetNames.find(function(n){ return n.indexOf("累计") >= 0; });
   var accOrgs = accName ? (parseDetail(wb, accName) || []) : [];
   var accMap = byRegion(accOrgs, order);
-  var accTotals = accOrgs.__total || sumOf(accMap);
+  var accHallTotals = sumOf(accMap);
+  var accPlatformTotals = accOrgs.__total || accHallTotals;
   var daySheets = wb.SheetNames
     .filter(function(n){ return n.indexOf("日达成") >= 0 && sheetDate(n); })
     .map(function(n){ return { name: n, date: sheetDate(n) }; })
@@ -611,13 +625,39 @@ function renderMonthView(wb, label) {
   M_ORDER = order; M_ACC_MAP = accMap;
   CURRENT_LABEL = label;
   document.getElementById("monthViewLabel").textContent = label;
+  document.getElementById("monthPlatformLabel").textContent = label;
   document.getElementById("monthCards").innerHTML = METRICS.map(function(m) {
     var show = m.key !== "item19980" || has19980;
-    return monthCard(m, accTotals, tgtTotals[m.key], show);
+    return monthCard(m, accHallTotals, tgtTotals[m.key], show);
   }).join("");
+  renderMonthPlatformCards(accPlatformTotals, accHallTotals);
   regionProgressTable("regionMonthTable", order, rt, accMap, true, accOrgs.__total);
   orgTable("topTable", accOrgs);
   if (document.getElementById("viewMonth").style.display !== "none") drawMonthCharts();
+}
+function renderMonthPlatformCards(platform, hall) {
+  platform = platform || { gmv:0, preferred:0, share:0, activated:0, item19980:0 };
+  hall = hall || { gmv:0, preferred:0, share:0, activated:0, item19980:0 };
+  var non = {
+    gmv: (platform.gmv || 0) - (hall.gmv || 0),
+    preferred: (platform.preferred || 0) - (hall.preferred || 0),
+    share: (platform.share || 0) - (hall.share || 0),
+    activated: (platform.activated || 0) - (hall.activated || 0),
+    item19980: (platform.item19980 || 0) - (hall.item19980 || 0)
+  };
+  var money = function(v){ return (Number(v) || 0).toLocaleString("zh-CN", {maximumFractionDigits:2}); };
+  var num = function(v){ return (Number(v) || 0).toLocaleString("zh-CN"); };
+  function card(label, key, unit, fmt) {
+    return '<div class="card"><div class="label">当月 ' + label + '</div><div class="value">' +
+      fmt(platform[key] || 0) + '<small>' + unit + '</small></div><div class="sub-lines">会客厅：<b>' +
+      fmt(hall[key] || 0) + '</b> ' + unit + '<br>非会客厅：<b>' + fmt(non[key] || 0) + '</b> ' + unit + '</div></div>';
+  }
+  document.getElementById("monthPlatformCards").innerHTML =
+    card("总GMV","gmv","元",money) +
+    card("优选品GMV","preferred","元",money) +
+    card("新增分享官","share","人",num) +
+    card("新增激活分享官","activated","人",num) +
+    card("19980完成个数","item19980","个",num);
 }
 function monthFileLabel(name) {
   var m = name.match(/(\d{4})-(\d{1,2})\.xlsx/i);
