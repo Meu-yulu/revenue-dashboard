@@ -321,12 +321,19 @@ function parseDetailRaw(wb, sheetName) {
       activated: ci.activated >= 0 ? (Number(rows[r][ci.activated]) || 0) : 0,
       item19980: ci.item19980 >= 0 ? (Number(rows[r][ci.item19980]) || 0) : 0
     };
-    // 汇总行（大区为 - 或空）不计入分区明细，单独保存
-    if (!rec.region || rec.region === "-" || rec.region === "—") {
-      if (name.indexOf("总平台") >= 0) totalRow = rec;
-      else if (name.replace(/\s/g, "") === "会客厅" || name.indexOf("会客厅合计") >= 0) subtotalRow = rec;
+    // 先按“组织”名称识别底部汇总行，不依赖“大区”列是否为空。
+    // 累计表汇总行即使填写了大区/区域值，也必须正确识别总平台行。
+    var compactName = name.replace(/\s/g, "");
+    if (name.indexOf("总平台") >= 0) {
+      totalRow = rec;
       continue;
     }
+    if (compactName === "会客厅" || name.indexOf("会客厅合计") >= 0) {
+      subtotalRow = rec;
+      continue;
+    }
+    // 其他大区为空或为横线的行属于非明细汇总/说明行，不进入分区统计
+    if (!rec.region || rec.region === "-" || rec.region === "—") continue;
     orgs.push(rec);
   }
   orgs.__total = totalRow;
