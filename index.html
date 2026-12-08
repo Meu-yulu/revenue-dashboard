@@ -397,7 +397,7 @@ function monthCard(m, totals, target, show) {
     '<div class="progress-bar"><div class="progress-fill" style="width:' + Math.min(p, 100).toFixed(1) + '%;background:' + c + '"></div></div>' +
     '<div class="progress-text"><span style="color:' + c + ';font-weight:600">完成 ' + p.toFixed(1) + '%</span><span>目标 ' + m.fmt(target) + '</span></div></div>';
 }
-function regionProgressTable(elId, regionOrder, tgtMap, map, showShare, totalRow) {
+function regionProgressTable(elId, regionOrder, tgtMap, map, showShare, totalRow, hallTotalRow) {
   var pctCols = ["gmv", "preferred", "activated"];
   var meta = { gmv: METRICS[0], preferred: METRICS[1], activated: METRICS[2], item19980: METRICS[3] };
   var html = "<tr><th>区域</th>";
@@ -427,15 +427,16 @@ function regionProgressTable(elId, regionOrder, tgtMap, map, showShare, totalRow
     if (showShare) html += "<td>" + (grandGmv > 0 ? ((v.gmv / grandGmv) * 100).toFixed(1) : "0") + "%</td>";
     html += "</tr>";
   });
+  var hallTotal = hallTotalRow || sum;
   html += "<tr class='total'><td>会客厅合计</td>";
   pctCols.forEach(function(k) {
-    var tg = tgtSum[k], val = sum[k];
+    var tg = tgtSum[k], val = hallTotal[k] || 0;
     var p = tg > 0 ? val / tg * 100 : -1;
     var pc = p < 0 ? "#b6c5bc" : progressColor(p);
     html += "<td>" + meta[k].fmt(val) + "</td><td>" + (tg > 0 ? meta[k].fmt(tg) : "—") + "</td>" +
       '<td class="pct" style="color:' + pc + '">' + (p < 0 ? "—" : p.toFixed(1) + "%") + "</td>";
   });
-  html += "<td>" + sum.item19980 + "</td>";
+  html += "<td>" + (hallTotal.item19980 || 0) + "</td>";
   if (showShare) html += "<td>100%</td>";
   html += "</tr>";
   // 总平台口径（含直营等非会客厅渠道）
@@ -607,7 +608,8 @@ function renderMonthView(wb, label) {
   var accName = wb.SheetNames.find(function(n){ return n.indexOf("累计") >= 0; });
   var accOrgs = accName ? (parseDetail(wb, accName) || []) : [];
   var accMap = byRegion(accOrgs, order);
-  var accHallTotals = sumOf(accMap);
+  // 月累计看板以工作表底部“会客厅”“总平台”汇总行为准；非会客厅=总平台-会客厅
+  var accHallTotals = accOrgs.__subtotal || sumOf(accMap);
   var accPlatformTotals = accOrgs.__total || accHallTotals;
   var daySheets = wb.SheetNames
     .filter(function(n){ return n.indexOf("日达成") >= 0 && sheetDate(n); })
@@ -631,7 +633,7 @@ function renderMonthView(wb, label) {
     return monthCard(m, accHallTotals, tgtTotals[m.key], show);
   }).join("");
   renderMonthPlatformCards(accPlatformTotals, accHallTotals);
-  regionProgressTable("regionMonthTable", order, rt, accMap, true, accOrgs.__total);
+  regionProgressTable("regionMonthTable", order, rt, accMap, true, accOrgs.__total, accOrgs.__subtotal);
   orgTable("topTable", accOrgs);
   if (document.getElementById("viewMonth").style.display !== "none") drawMonthCharts();
 }
@@ -759,7 +761,7 @@ function renderDaily() {
       '<div class="sub-lines">会客厅：<b>' + num(sub.activated) + '</b> 人<br>非会客厅：<b>' + num(non.activated) + '</b> 人</div></div>' +
     '<div class="card"><div class="label">当日 19980完成个数</div><div class="value">' + num(totals.item19980) + '<small>个</small></div>' +
       '<div class="sub-lines">会客厅：<b>' + num(sub.item19980) + '</b> 个<br>非会客厅：<b>' + num(non.item19980) + '</b> 个</div></div>';
-  regionProgressTable("regionTodayTable", REGION_ORDER, RT_DAILY, map, false, day.orgs.__total);
+  regionProgressTable("regionTodayTable", REGION_ORDER, RT_DAILY, map, false, day.orgs.__total, day.orgs.__subtotal);
   regionBarChart("regionTodayGmv", REGION_ORDER, map);
   orgTable("topTodayTable", day.orgs);
 }
