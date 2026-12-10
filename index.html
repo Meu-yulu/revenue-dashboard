@@ -418,10 +418,13 @@ function monthCard(m, totals, target, show) {
   }
   var p = target > 0 ? sum / target * 100 : 0;
   var c = progressColor(p);
+  var displayFmt = (m.key === "gmv" || m.key === "preferred")
+    ? function(v){ return (Number(v) || 0).toLocaleString("zh-CN", {minimumFractionDigits: 2, maximumFractionDigits: 2}); }
+    : m.fmt;
   return '<div class="card"><div class="label">' + m.name + '</div>' +
-    '<div class="value">' + m.fmt(sum) + '<small>' + m.unit + ' / ' + m.fmt(target) + m.unit + '</small></div>' +
+    '<div class="value">' + displayFmt(sum) + '<small>' + m.unit + ' / ' + displayFmt(target) + m.unit + '</small></div>' +
     '<div class="progress-bar"><div class="progress-fill" style="width:' + Math.min(p, 100).toFixed(1) + '%;background:' + c + '"></div></div>' +
-    '<div class="progress-text"><span style="color:' + c + ';font-weight:600">完成 ' + p.toFixed(1) + '%</span><span>目标 ' + m.fmt(target) + '</span></div></div>';
+    '<div class="progress-text"><span style="color:' + c + ';font-weight:600">完成 ' + p.toFixed(1) + '%</span><span>目标 ' + displayFmt(target) + '</span></div></div>';
 }
 function regionProgressTable(elId, regionOrder, tgtMap, map, showShare, totalRow, hallTotalRow) {
   var pctCols = ["gmv", "preferred", "activated"];
@@ -673,7 +676,7 @@ function renderMonthPlatformCards(platform, hall) {
     activated: (platform.activated || 0) - (hall.activated || 0),
     item19980: (platform.item19980 || 0) - (hall.item19980 || 0)
   };
-  var money = function(v){ return (Number(v) || 0).toLocaleString("zh-CN", {maximumFractionDigits:2}); };
+  var money = function(v){ return (Number(v) || 0).toLocaleString("zh-CN", {minimumFractionDigits:2, maximumFractionDigits:2}); };
   var num = function(v){ return (Number(v) || 0).toLocaleString("zh-CN"); };
   function card(label, key, unit, fmt) {
     return '<div class="card"><div class="label">当月 ' + label + '</div><div class="value">' +
