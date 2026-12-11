@@ -413,7 +413,7 @@ function todayCard(m, totals) {
   }
   return html + '</div>';
 }
-function monthCard(m, totals, target, show, previous) {
+function monthCard(m, totals, target, show) {
   var sum = totals[m.key] || 0;
   if (!show) {
     return '<div class="card"><div class="label">' + m.name + '</div><div class="value">—</div>' +
@@ -425,7 +425,7 @@ function monthCard(m, totals, target, show, previous) {
     ? function(v){ return (Number(v) || 0).toLocaleString("zh-CN", {minimumFractionDigits: 2, maximumFractionDigits: 2}); }
     : m.fmt;
   return '<div class="card"><div class="label">' + m.name + '</div>' +
-    '<div class="value">' + displayFmt(sum) + momHtml(sum, previous) + '<small>' + m.unit + ' / ' + displayFmt(target) + m.unit + '</small></div>' +
+    '<div class="value">' + displayFmt(sum) + '<small>' + m.unit + ' / ' + displayFmt(target) + m.unit + '</small></div>' +
     '<div class="progress-bar"><div class="progress-fill" style="width:' + Math.min(p, 100).toFixed(1) + '%;background:' + c + '"></div></div>' +
     '<div class="progress-text"><span style="color:' + c + ';font-weight:600">完成 ' + p.toFixed(1) + '%</span><span>目标 ' + displayFmt(target) + '</span></div></div>';
 }
@@ -661,21 +661,6 @@ function previousMonthSnapshot(wb, uptoDay, order) {
   });
   return {map:map,hall:hall,platform:platform};
 }
-function applyMonthComparison(snap, renderId) {
-  if (renderId !== MONTH_RENDER_ID || !window.__monthComparisonContext || window.__monthComparisonContext.renderId !== renderId) return;
-  var d=window.__monthComparisonContext, hp=snap?snap.hall:null, pp=snap?snap.platform:null;
-  document.getElementById("monthCards").innerHTML=METRICS.map(function(m){return monthCard(m,d.hallTotals,d.targets[m.key],m.key!=="item19980"||d.has19980,hp&&hp[m.key]);}).join("");
-  renderMonthPlatformCards(d.platform,d.hallTotals,pp);
-  regionProgressTable("regionMonthTable",d.order,d.rt,d.map,true,d.totalRow,d.hallRow,snap&&snap.map,pp,hp);
-}
-function loadPreviousMonthComparison(wb,label,order,uptoDay,renderId) {
-  var parts=monthParts(wb,label); if(!parts) {applyMonthComparison(null,renderId);return;}
-  var y=parts.month===1?parts.year-1:parts.year, m=parts.month===1?12:parts.month-1, file=monthFileName(y,m);
-  if(MONTH_PREV_CACHE[file]) {applyMonthComparison(previousMonthSnapshot(MONTH_PREV_CACHE[file],uptoDay,order),renderId);return;}
-  fetch(file+"?ts="+Date.now()).then(function(r){if(!r.ok)throw new Error("no previous month");return r.arrayBuffer();})
-    .then(function(buf){var prevWb=XLSX.read(buf,{type:"array",sheetRows:3000});MONTH_PREV_CACHE[file]=prevWb;applyMonthComparison(previousMonthSnapshot(prevWb,uptoDay,order),renderId);})
-    .catch(function(){applyMonthComparison(null,renderId);});
-}
 function renderMonthView(wb, label) {
   var targets = parseTargets(wb) || { regions: [], has19980: false };
   var order = targets.regions.map(function(r){ return r.name; });
@@ -716,7 +701,6 @@ function renderMonthView(wb, label) {
   window.__monthComparisonContext = {renderId:renderId, hallTotals:accHallTotals, platform:accPlatformTotals, targets:tgtTotals, has19980:has19980, order:order, rt:rt, map:accMap, totalRow:accOrgs.__total, hallRow:accOrgs.__subtotal};
   renderMonthPlatformCards(accPlatformTotals, accHallTotals, null);
   regionProgressTable("regionMonthTable", order, rt, accMap, true, accOrgs.__total, accOrgs.__subtotal, null, null, null);
-  loadPreviousMonthComparison(wb,label,order,daySheets.length ? daySheets[daySheets.length-1].date.d : 0,renderId);
   orgTable("topTable", accOrgs);
   if (document.getElementById("viewMonth").style.display !== "none") drawMonthCharts();
 }
@@ -735,7 +719,7 @@ function renderMonthPlatformCards(platform, hall, previous) {
   function card(label, key, unit, fmt) {
     var prev = previous ? previous[key] : null;
     return '<div class="card"><div class="label">当月 ' + label + '</div><div class="value">' +
-      fmt(platform[key] || 0) + momHtml(platform[key] || 0, prev) + '<small>' + unit + '</small></div><div class="sub-lines">会客厅：<b>' +
+      fmt(platform[key] || 0) + '<small>' + unit + '</small></div><div class="sub-lines">会客厅：<b>' +
       fmt(hall[key] || 0) + '</b> ' + unit + '<br>非会客厅：<b>' + fmt(non[key] || 0) + '</b> ' + unit + '</div></div>';
   }
   document.getElementById("monthPlatformCards").innerHTML =
