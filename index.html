@@ -805,8 +805,10 @@ function renderDaily() {
   var totals = day.orgs.__total || sumOf(map);
   var prevDay = idx > 0 ? DAILY[idx - 1] : null;
   if (prevDay) {
-    var currentStamp = new Date(new Date().getFullYear(), day.date.m - 1, day.date.d).getTime();
-    var prevStamp = new Date(new Date().getFullYear(), prevDay.date.m - 1, prevDay.date.d).getTime();
+    var currentYear = new Date().getFullYear();
+    var prevYear = currentYear - (prevDay.date.m > day.date.m ? 1 : 0);
+    var currentStamp = new Date(currentYear, day.date.m - 1, day.date.d).getTime();
+    var prevStamp = new Date(prevYear, prevDay.date.m - 1, prevDay.date.d).getTime();
     if (Math.round((currentStamp - prevStamp) / 86400000) !== 1) prevDay = null;
   }
   var prevMap = prevDay ? byRegion(prevDay.orgs, REGION_ORDER) : null;
