@@ -49,6 +49,9 @@
   .card { background: var(--card); border: 1px solid var(--card-border); border-radius: 12px; padding: 18px 20px; box-shadow: 0 2px 8px rgba(15,60,40,.06); }
   .card .label { color: var(--muted); font-size: 13px; margin-bottom: 8px; }
   .card .value { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--deep); }
+  .mom { display:inline-block; margin-left:7px; font-size:12px; font-weight:700; white-space:nowrap; vertical-align:middle; }
+  .mom.up { color:#109b64; } .mom.down { color:#e05656; } .mom.flat,.mom.na { color:#8b9b92; font-weight:500; }
+  td .mom { font-size:11px; margin-left:4px; }
   .pct { font-weight: 700; white-space: nowrap; }
   table th:first-child, table td:first-child { position: sticky; left: 0; background: var(--card); }
   tr:hover td:first-child { background: #f2f9f5; }
@@ -410,7 +413,7 @@ function todayCard(m, totals) {
   }
   return html + '</div>';
 }
-function monthCard(m, totals, target, show) {
+function monthCard(m, totals, target, show, previous) {
   var sum = totals[m.key] || 0;
   if (!show) {
     return '<div class="card"><div class="label">' + m.name + '</div><div class="value">—</div>' +
@@ -422,11 +425,20 @@ function monthCard(m, totals, target, show) {
     ? function(v){ return (Number(v) || 0).toLocaleString("zh-CN", {minimumFractionDigits: 2, maximumFractionDigits: 2}); }
     : m.fmt;
   return '<div class="card"><div class="label">' + m.name + '</div>' +
-    '<div class="value">' + displayFmt(sum) + '<small>' + m.unit + ' / ' + displayFmt(target) + m.unit + '</small></div>' +
+    '<div class="value">' + displayFmt(sum) + momHtml(sum, previous) + '<small>' + m.unit + ' / ' + displayFmt(target) + m.unit + '</small></div>' +
     '<div class="progress-bar"><div class="progress-fill" style="width:' + Math.min(p, 100).toFixed(1) + '%;background:' + c + '"></div></div>' +
     '<div class="progress-text"><span style="color:' + c + ';font-weight:600">完成 ' + p.toFixed(1) + '%</span><span>目标 ' + displayFmt(target) + '</span></div></div>';
 }
-function regionProgressTable(elId, regionOrder, tgtMap, map, showShare, totalRow, hallTotalRow) {
+function momHtml(current, previous) {
+  if (previous == null || !isFinite(Number(previous))) return '<span class="mom na">暂无对比</span>';
+  previous = Number(previous) || 0; current = Number(current) || 0;
+  if (previous === 0) return '<span class="mom na">—</span>';
+  var pct = (current - previous) / Math.abs(previous) * 100;
+  if (Math.abs(pct) < 0.05) return '<span class="mom flat">— 0.0%</span>';
+  var up = pct > 0;
+  return '<span class="mom ' + (up ? 'up' : 'down') + '">' + (up ? '↑ +' : '↓ ') + Math.abs(pct).toFixed(1) + '%</span>';
+}
+function regionProgressTable(elId, regionOrder, tgtMap, map, showShare, totalRow, hallTotalRow, prevMap, prevTotalRow, prevHallTotalRow) {
   var pctCols = ["gmv", "preferred", "activated"];
   var meta = { gmv: METRICS[0], preferred: METRICS[1], activated: METRICS[2], item19980: METRICS[3] };
   var html = "<tr><th>区域</th>";
@@ -448,11 +460,13 @@ function regionProgressTable(elId, regionOrder, tgtMap, map, showShare, totalRow
       sum[k] += val; tgtSum[k] += tg;
       var p = tg > 0 ? val / tg * 100 : -1;
       var pc = p < 0 ? "#b6c5bc" : progressColor(p);
-      html += "<td>" + meta[k].fmt(val) + "</td><td>" + (tg > 0 ? meta[k].fmt(tg) : "—") + "</td>" +
+      var pv = prevMap && prevMap[g] ? prevMap[g][k] : null;
+      html += "<td>" + meta[k].fmt(val) + momHtml(val, pv) + "</td><td>" + (tg > 0 ? meta[k].fmt(tg) : "—") + "</td>" +
         '<td class="pct" style="color:' + pc + '">' + (p < 0 ? "—" : p.toFixed(1) + "%") + "</td>";
     });
     sum.item19980 += v.item19980 || 0;
-    html += "<td>" + (v.item19980 || 0) + "</td>";
+    var prevItem = prevMap && prevMap[g] ? prevMap[g].item19980 : null;
+    html += "<td>" + (v.item19980 || 0) + momHtml(v.item19980 || 0, prevItem) + "</td>";
     if (showShare) html += "<td>" + (grandGmv > 0 ? ((v.gmv / grandGmv) * 100).toFixed(1) : "0") + "%</td>";
     html += "</tr>";
   });
@@ -462,10 +476,11 @@ function regionProgressTable(elId, regionOrder, tgtMap, map, showShare, totalRow
     var tg = tgtSum[k], val = hallTotal[k] || 0;
     var p = tg > 0 ? val / tg * 100 : -1;
     var pc = p < 0 ? "#b6c5bc" : progressColor(p);
-    html += "<td>" + meta[k].fmt(val) + "</td><td>" + (tg > 0 ? meta[k].fmt(tg) : "—") + "</td>" +
+    var prevHallVal = prevHallTotalRow ? prevHallTotalRow[k] : null;
+    html += "<td>" + meta[k].fmt(val) + momHtml(val, prevHallVal) + "</td><td>" + (tg > 0 ? meta[k].fmt(tg) : "—") + "</td>" +
       '<td class="pct" style="color:' + pc + '">' + (p < 0 ? "—" : p.toFixed(1) + "%") + "</td>";
   });
-  html += "<td>" + (hallTotal.item19980 || 0) + "</td>";
+  html += "<td>" + (hallTotal.item19980 || 0) + momHtml(hallTotal.item19980 || 0, prevHallTotalRow ? prevHallTotalRow.item19980 : null) + "</td>";
   if (showShare) html += "<td>100%</td>";
   html += "</tr>";
   // 总平台口径（含直营等非会客厅渠道）
@@ -475,10 +490,10 @@ function regionProgressTable(elId, regionOrder, tgtMap, map, showShare, totalRow
       var val = totalRow[k] || 0, tg = tgtSum[k];
       var p = tg > 0 ? val / tg * 100 : -1;
       var pc = p < 0 ? "#b6c5bc" : progressColor(p);
-      html += "<td>" + meta[k].fmt(val) + "</td><td>—</td>" +
+      html += "<td>" + meta[k].fmt(val) + momHtml(val, prevTotalRow ? prevTotalRow[k] : null) + "</td><td>—</td>" +
         '<td class="pct" style="color:' + pc + '">' + (p < 0 ? "—" : p.toFixed(1) + "%") + "</td>";
     });
-    html += "<td>" + (totalRow.item19980 || 0) + "</td>";
+    html += "<td>" + (totalRow.item19980 || 0) + momHtml(totalRow.item19980 || 0, prevTotalRow ? prevTotalRow.item19980 : null) + "</td>";
     if (showShare) html += "<td>—</td>";
     html += "</tr>";
   }
@@ -620,11 +635,47 @@ function switchTab(tab) {
 }
 
 var DATA = null, DAILY = [], REGION_ORDER = [], TGT = null, ACC_ORGS = [], ACC_MAP = null, ACC_TOTALS = null, TREND_DAYS = [], DAILY_TGT = {}, DAYS_IN_MONTH = 30, RT = {}, RT_DAILY = {};
-var M_ORDER = [], M_ACC_MAP = {}, M_TREND_DAYS = [], CUR_WB = null, MONTH_CACHE = {};
+var M_ORDER = [], M_ACC_MAP = {}, M_TREND_DAYS = [], CUR_WB = null, MONTH_CACHE = {}, MONTH_PREV_CACHE = {}, MONTH_RENDER_ID = 0;
 var FILE = "每日业绩.xlsx";
 
 // ===== 月度视图渲染与历史月份筛选 =====
 var CURRENT_LABEL = "当月";
+function monthParts(wb, label) {
+  var m = String(label || "").match(/(20\d{2})年(\d{1,2})月/);
+  if (m) return { year:Number(m[1]), month:Number(m[2]) };
+  var dates = wb.SheetNames.map(function(n){ return sheetDate(n); }).filter(Boolean).sort(function(a,b){return (a.m-b.m)||(a.d-b.d); });
+  return dates.length ? { year:new Date().getFullYear(), month:dates[dates.length-1].m } : null;
+}
+function monthFileName(year, month) { return year + "-" + String(month).padStart(2,"0") + ".xlsx"; }
+function previousMonthSnapshot(wb, uptoDay, order) {
+  var sheets = wb.SheetNames.filter(function(n){ var d=sheetDate(n); return n.indexOf("日达成")>=0 && d && d.d<=uptoDay; })
+    .map(function(n){ return {name:n,date:sheetDate(n)}; }).sort(function(a,b){return a.date.d-b.date.d;});
+  if (!sheets.length) return null;
+  var map={}; order.forEach(function(g){map[g]={gmv:0,preferred:0,share:0,activated:0,item19980:0};});
+  var hall={gmv:0,preferred:0,share:0,activated:0,item19980:0}, platform={gmv:0,preferred:0,share:0,activated:0,item19980:0};
+  sheets.forEach(function(sh){
+    var orgs=parseDetail(wb,sh.name)||[], dm=byRegion(orgs,order);
+    Object.keys(dm).forEach(function(g){["gmv","preferred","share","activated","item19980"].forEach(function(k){map[g][k]+=dm[g][k]||0;});});
+    var dh=orgs.__subtotal||sumOf(dm), dp=orgs.__total||dh;
+    ["gmv","preferred","share","activated","item19980"].forEach(function(k){hall[k]+=dh[k]||0;platform[k]+=dp[k]||0;});
+  });
+  return {map:map,hall:hall,platform:platform};
+}
+function applyMonthComparison(snap, renderId) {
+  if (renderId !== MONTH_RENDER_ID || !window.__monthComparisonContext || window.__monthComparisonContext.renderId !== renderId) return;
+  var d=window.__monthComparisonContext, hp=snap?snap.hall:null, pp=snap?snap.platform:null;
+  document.getElementById("monthCards").innerHTML=METRICS.map(function(m){return monthCard(m,d.hall,d.targets[m.key],m.key!=="item19980"||d.has19980,hp&&hp[m.key]);}).join("");
+  renderMonthPlatformCards(d.platform,d.hall,pp);
+  regionProgressTable("regionMonthTable",d.order,d.rt,d.map,true,d.total,d.hall,snap&&snap.map,pp,hp);
+}
+function loadPreviousMonthComparison(wb,label,order,uptoDay,renderId) {
+  var parts=monthParts(wb,label); if(!parts) {applyMonthComparison(null,renderId);return;}
+  var y=parts.month===1?parts.year-1:parts.year, m=parts.month===1?12:parts.month-1, file=monthFileName(y,m);
+  if(MONTH_PREV_CACHE[file]) {applyMonthComparison(previousMonthSnapshot(MONTH_PREV_CACHE[file],uptoDay,order),renderId);return;}
+  fetch(file+"?ts="+Date.now()).then(function(r){if(!r.ok)throw new Error("no previous month");return r.arrayBuffer();})
+    .then(function(buf){var prevWb=XLSX.read(buf,{type:"array",sheetRows:3000});MONTH_PREV_CACHE[file]=prevWb;applyMonthComparison(previousMonthSnapshot(prevWb,uptoDay,order),renderId);})
+    .catch(function(){applyMonthComparison(null,renderId);});
+}
 function renderMonthView(wb, label) {
   var targets = parseTargets(wb) || { regions: [], has19980: false };
   var order = targets.regions.map(function(r){ return r.name; });
@@ -661,12 +712,15 @@ function renderMonthView(wb, label) {
     var show = m.key !== "item19980" || has19980;
     return monthCard(m, accHallTotals, tgtTotals[m.key], show);
   }).join("");
-  renderMonthPlatformCards(accPlatformTotals, accHallTotals);
-  regionProgressTable("regionMonthTable", order, rt, accMap, true, accOrgs.__total, accOrgs.__subtotal);
+  var renderId = ++MONTH_RENDER_ID;
+  window.__monthComparisonContext = {renderId:renderId, hall:accHallTotals, platform:accPlatformTotals, targets:tgtTotals, has19980:has19980, order:order, rt:rt, map:accMap, total:accOrgs.__total, hall:accOrgs.__subtotal};
+  renderMonthPlatformCards(accPlatformTotals, accHallTotals, null);
+  regionProgressTable("regionMonthTable", order, rt, accMap, true, accOrgs.__total, accOrgs.__subtotal, null, null, null);
+  loadPreviousMonthComparison(wb,label,order,daySheets.length ? daySheets[daySheets.length-1].date.d : 0,renderId);
   orgTable("topTable", accOrgs);
   if (document.getElementById("viewMonth").style.display !== "none") drawMonthCharts();
 }
-function renderMonthPlatformCards(platform, hall) {
+function renderMonthPlatformCards(platform, hall, previous) {
   platform = platform || { gmv:0, preferred:0, share:0, activated:0, item19980:0 };
   hall = hall || { gmv:0, preferred:0, share:0, activated:0, item19980:0 };
   var non = {
@@ -679,8 +733,9 @@ function renderMonthPlatformCards(platform, hall) {
   var money = function(v){ return (Number(v) || 0).toLocaleString("zh-CN", {minimumFractionDigits:2, maximumFractionDigits:2}); };
   var num = function(v){ return (Number(v) || 0).toLocaleString("zh-CN"); };
   function card(label, key, unit, fmt) {
+    var prev = previous ? previous[key] : null;
     return '<div class="card"><div class="label">当月 ' + label + '</div><div class="value">' +
-      fmt(platform[key] || 0) + '<small>' + unit + '</small></div><div class="sub-lines">会客厅：<b>' +
+      fmt(platform[key] || 0) + momHtml(platform[key] || 0, prev) + '<small>' + unit + '</small></div><div class="sub-lines">会客厅：<b>' +
       fmt(hall[key] || 0) + '</b> ' + unit + '<br>非会客厅：<b>' + fmt(non[key] || 0) + '</b> ' + unit + '</div></div>';
   }
   document.getElementById("monthPlatformCards").innerHTML =
@@ -748,6 +803,15 @@ function renderDaily() {
   document.getElementById("daysInMonthLabel").textContent = DAYS_IN_MONTH;
   var map = byRegion(day.orgs, REGION_ORDER);
   var totals = day.orgs.__total || sumOf(map);
+  var prevDay = idx > 0 ? DAILY[idx - 1] : null;
+  if (prevDay) {
+    var currentStamp = new Date(2026, day.date.m - 1, day.date.d).getTime();
+    var prevStamp = new Date(2026, prevDay.date.m - 1, prevDay.date.d).getTime();
+    if (Math.round((currentStamp - prevStamp) / 86400000) !== 1) prevDay = null;
+  }
+  var prevMap = prevDay ? byRegion(prevDay.orgs, REGION_ORDER) : null;
+  var prevHall = prevDay ? (prevDay.orgs.__subtotal || sumOf(prevMap)) : null;
+  var prevPlatform = prevDay ? (prevDay.orgs.__total || sumOf(prevMap)) : null;
   // ===== 会客厅体系卡片（以“会客厅”汇总行为准）=====
   var subRaw = day.orgs.__subtotal;
   var sub = subRaw || sumOf(map);
@@ -760,6 +824,7 @@ function renderDaily() {
   };
   var money = function(v){ return (Number(v) || 0).toLocaleString("zh-CN", {maximumFractionDigits: 2}); };
   var num = function(v){ return (Number(v) || 0).toLocaleString("zh-CN"); };
+  var mom = function(v, prev){ return momHtml(v, prev == null ? null : prev); };
   var tgt = DAILY_TGT || {};
   var progLine = function(val, target, unit) {
     if (!target) return '<div class="progress-text"><span>暂无目标，无法拆解日目标</span></div>';
@@ -769,28 +834,28 @@ function renderDaily() {
   };
   var shareRate = (sub.share || 0) > 0 ? ((sub.activated || 0) / sub.share * 100).toFixed(1) : "—";
   document.getElementById("todayCards").innerHTML =
-    '<div class="card"><div class="label">当日 总GMV</div><div class="value">' + money(sub.gmv) + '<small>元</small></div>' + progLine(sub.gmv, tgt.gmv, "元") + '</div>' +
-    '<div class="card"><div class="label">当日 优选品GMV</div><div class="value">' + money(sub.preferred) + '<small>元</small></div>' + progLine(sub.preferred, tgt.preferred, "元") + '</div>' +
-    '<div class="card"><div class="label">当日 新增分享官</div><div class="value">' + num(sub.share) + '<small>人</small></div>' +
+    '<div class="card"><div class="label">当日 总GMV</div><div class="value">' + money(sub.gmv) + mom(sub.gmv, prevHall && prevHall.gmv) + '<small>元</small></div>' + progLine(sub.gmv, tgt.gmv, "元") + '</div>' +
+    '<div class="card"><div class="label">当日 优选品GMV</div><div class="value">' + money(sub.preferred) + mom(sub.preferred, prevHall && prevHall.preferred) + '<small>元</small></div>' + progLine(sub.preferred, tgt.preferred, "元") + '</div>' +
+    '<div class="card"><div class="label">当日 新增分享官</div><div class="value">' + num(sub.share) + mom(sub.share, prevHall && prevHall.share) + '<small>人</small></div>' +
       '<div class="progress-text"><span>暂无目标，无法拆解日目标</span></div>' +
       '<div class="sub-lines">新增激活率：<b>' + shareRate + '%</b>（激活 ' + num(sub.activated) + ' / 分享 ' + num(sub.share) + '）</div></div>' +
-    '<div class="card"><div class="label">当日 新增激活分享官</div><div class="value">' + num(sub.activated) + '<small>人</small></div>' + progLine(sub.activated, tgt.activated, "人") + '</div>' +
-    '<div class="card"><div class="label">当日 19980完成个数</div><div class="value">' + num(sub.item19980) + '<small>个</small></div>' +
+    '<div class="card"><div class="label">当日 新增激活分享官</div><div class="value">' + num(sub.activated) + mom(sub.activated, prevHall && prevHall.activated) + '<small>人</small></div>' + progLine(sub.activated, tgt.activated, "人") + '</div>' +
+    '<div class="card"><div class="label">当日 19980完成个数</div><div class="value">' + num(sub.item19980) + mom(sub.item19980, prevHall && prevHall.item19980) + '<small>个</small></div>' +
       '<div class="progress-text"><span>暂无目标，无法拆解日目标</span></div></div>';
 
   // ===== 当日总平台指标（会客厅 + 非会客厅）=====
   document.getElementById("platformCards").innerHTML =
-    '<div class="card"><div class="label">当日 总GMV</div><div class="value">' + money(totals.gmv) + '<small>元</small></div>' +
+    '<div class="card"><div class="label">当日 总GMV</div><div class="value">' + money(totals.gmv) + mom(totals.gmv, prevPlatform && prevPlatform.gmv) + '<small>元</small></div>' +
       '<div class="sub-lines">会客厅：<b>' + money(sub.gmv) + '</b> 元<br>非会客厅：<b>' + money(non.gmv) + '</b> 元</div></div>' +
-    '<div class="card"><div class="label">当日 优选品GMV</div><div class="value">' + money(totals.preferred) + '<small>元</small></div>' +
+    '<div class="card"><div class="label">当日 优选品GMV</div><div class="value">' + money(totals.preferred) + mom(totals.preferred, prevPlatform && prevPlatform.preferred) + '<small>元</small></div>' +
       '<div class="sub-lines">会客厅：<b>' + money(sub.preferred) + '</b> 元<br>非会客厅：<b>' + money(non.preferred) + '</b> 元</div></div>' +
-    '<div class="card"><div class="label">当日 新增分享官</div><div class="value">' + num(totals.share) + '<small>人</small></div>' +
+    '<div class="card"><div class="label">当日 新增分享官</div><div class="value">' + num(totals.share) + mom(totals.share, prevPlatform && prevPlatform.share) + '<small>人</small></div>' +
       '<div class="sub-lines">会客厅：<b>' + num(sub.share) + '</b> 人<br>非会客厅：<b>' + num(non.share) + '</b> 人</div></div>' +
-    '<div class="card"><div class="label">当日 新增激活分享官</div><div class="value">' + num(totals.activated) + '<small>人</small></div>' +
+    '<div class="card"><div class="label">当日 新增激活分享官</div><div class="value">' + num(totals.activated) + mom(totals.activated, prevPlatform && prevPlatform.activated) + '<small>人</small></div>' +
       '<div class="sub-lines">会客厅：<b>' + num(sub.activated) + '</b> 人<br>非会客厅：<b>' + num(non.activated) + '</b> 人</div></div>' +
-    '<div class="card"><div class="label">当日 19980完成个数</div><div class="value">' + num(totals.item19980) + '<small>个</small></div>' +
+    '<div class="card"><div class="label">当日 19980完成个数</div><div class="value">' + num(totals.item19980) + mom(totals.item19980, prevPlatform && prevPlatform.item19980) + '<small>个</small></div>' +
       '<div class="sub-lines">会客厅：<b>' + num(sub.item19980) + '</b> 个<br>非会客厅：<b>' + num(non.item19980) + '</b> 个</div></div>';
-  regionProgressTable("regionTodayTable", REGION_ORDER, RT_DAILY, map, false, day.orgs.__total, day.orgs.__subtotal);
+  regionProgressTable("regionTodayTable", REGION_ORDER, RT_DAILY, map, false, day.orgs.__total, day.orgs.__subtotal, prevMap, prevPlatform, prevHall);
   regionBarChart("regionTodayGmv", REGION_ORDER, map);
   orgTable("topTodayTable", day.orgs);
 }
