@@ -664,9 +664,9 @@ function previousMonthSnapshot(wb, uptoDay, order) {
 function applyMonthComparison(snap, renderId) {
   if (renderId !== MONTH_RENDER_ID || !window.__monthComparisonContext || window.__monthComparisonContext.renderId !== renderId) return;
   var d=window.__monthComparisonContext, hp=snap?snap.hall:null, pp=snap?snap.platform:null;
-  document.getElementById("monthCards").innerHTML=METRICS.map(function(m){return monthCard(m,d.hall,d.targets[m.key],m.key!=="item19980"||d.has19980,hp&&hp[m.key]);}).join("");
-  renderMonthPlatformCards(d.platform,d.hall,pp);
-  regionProgressTable("regionMonthTable",d.order,d.rt,d.map,true,d.total,d.hall,snap&&snap.map,pp,hp);
+  document.getElementById("monthCards").innerHTML=METRICS.map(function(m){return monthCard(m,d.hallTotals,d.targets[m.key],m.key!=="item19980"||d.has19980,hp&&hp[m.key]);}).join("");
+  renderMonthPlatformCards(d.platform,d.hallTotals,pp);
+  regionProgressTable("regionMonthTable",d.order,d.rt,d.map,true,d.totalRow,d.hallRow,snap&&snap.map,pp,hp);
 }
 function loadPreviousMonthComparison(wb,label,order,uptoDay,renderId) {
   var parts=monthParts(wb,label); if(!parts) {applyMonthComparison(null,renderId);return;}
@@ -713,7 +713,7 @@ function renderMonthView(wb, label) {
     return monthCard(m, accHallTotals, tgtTotals[m.key], show);
   }).join("");
   var renderId = ++MONTH_RENDER_ID;
-  window.__monthComparisonContext = {renderId:renderId, hall:accHallTotals, platform:accPlatformTotals, targets:tgtTotals, has19980:has19980, order:order, rt:rt, map:accMap, total:accOrgs.__total, hall:accOrgs.__subtotal};
+  window.__monthComparisonContext = {renderId:renderId, hallTotals:accHallTotals, platform:accPlatformTotals, targets:tgtTotals, has19980:has19980, order:order, rt:rt, map:accMap, totalRow:accOrgs.__total, hallRow:accOrgs.__subtotal};
   renderMonthPlatformCards(accPlatformTotals, accHallTotals, null);
   regionProgressTable("regionMonthTable", order, rt, accMap, true, accOrgs.__total, accOrgs.__subtotal, null, null, null);
   loadPreviousMonthComparison(wb,label,order,daySheets.length ? daySheets[daySheets.length-1].date.d : 0,renderId);
