@@ -430,13 +430,13 @@ function monthCard(m, totals, target, show, previous) {
     '<div class="progress-text"><span style="color:' + c + ';font-weight:600">完成 ' + p.toFixed(1) + '%</span><span>目标 ' + displayFmt(target) + '</span></div></div>';
 }
 function momHtml(current, previous) {
-  if (previous == null || !isFinite(Number(previous))) return '<span class="mom na">暂无对比</span>';
+  if (previous == null || !isFinite(Number(previous))) return '<span class="mom na">环比暂无对比</span>';
   previous = Number(previous) || 0; current = Number(current) || 0;
-  if (previous === 0) return '<span class="mom na">—</span>';
+  if (previous === 0) return '<span class="mom na">环比—</span>';
   var pct = (current - previous) / Math.abs(previous) * 100;
-  if (Math.abs(pct) < 0.05) return '<span class="mom flat">— 0.0%</span>';
+  if (Math.abs(pct) < 0.05) return '<span class="mom flat">环比 — 0.0%</span>';
   var up = pct > 0;
-  return '<span class="mom ' + (up ? 'up' : 'down') + '">' + (up ? '↑ +' : '↓ ') + Math.abs(pct).toFixed(1) + '%</span>';
+  return '<span class="mom ' + (up ? 'up' : 'down') + '">环比 ' + (up ? '↑ +' : '↓ ') + Math.abs(pct).toFixed(1) + '%</span>';
 }
 function regionProgressTable(elId, regionOrder, tgtMap, map, showShare, totalRow, hallTotalRow, prevMap, prevTotalRow, prevHallTotalRow) {
   var pctCols = ["gmv", "preferred", "activated"];
@@ -805,8 +805,8 @@ function renderDaily() {
   var totals = day.orgs.__total || sumOf(map);
   var prevDay = idx > 0 ? DAILY[idx - 1] : null;
   if (prevDay) {
-    var currentStamp = new Date(2026, day.date.m - 1, day.date.d).getTime();
-    var prevStamp = new Date(2026, prevDay.date.m - 1, prevDay.date.d).getTime();
+    var currentStamp = new Date(new Date().getFullYear(), day.date.m - 1, day.date.d).getTime();
+    var prevStamp = new Date(new Date().getFullYear(), prevDay.date.m - 1, prevDay.date.d).getTime();
     if (Math.round((currentStamp - prevStamp) / 86400000) !== 1) prevDay = null;
   }
   var prevMap = prevDay ? byRegion(prevDay.orgs, REGION_ORDER) : null;
