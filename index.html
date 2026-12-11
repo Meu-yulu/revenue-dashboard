@@ -438,7 +438,8 @@ function momHtml(current, previous) {
   var up = pct > 0;
   return '<span class="mom ' + (up ? 'up' : 'down') + '">' + (up ? '↑ +' : '↓ ') + Math.abs(pct).toFixed(1) + '%</span>';
 }
-function regionProgressTable(elId, regionOrder, tgtMap, map, showShare, totalRow, hallTotalRow, prevMap, prevTotalRow, prevHallTotalRow) {
+function regionProgressTable(elId, regionOrder, tgtMap, map, showShare, totalRow, hallTotalRow, prevMap, prevTotalRow, prevHallTotalRow, hideComparison) {
+  var comparisonHtml = hideComparison ? function(){ return ""; } : momHtml;
   var pctCols = ["gmv", "preferred", "activated"];
   var meta = { gmv: METRICS[0], preferred: METRICS[1], activated: METRICS[2], item19980: METRICS[3] };
   var html = "<tr><th>区域</th>";
@@ -461,12 +462,12 @@ function regionProgressTable(elId, regionOrder, tgtMap, map, showShare, totalRow
       var p = tg > 0 ? val / tg * 100 : -1;
       var pc = p < 0 ? "#b6c5bc" : progressColor(p);
       var pv = prevMap && prevMap[g] ? prevMap[g][k] : null;
-      html += "<td>" + meta[k].fmt(val) + momHtml(val, pv) + "</td><td>" + (tg > 0 ? meta[k].fmt(tg) : "—") + "</td>" +
+      html += "<td>" + meta[k].fmt(val) + comparisonHtml(val, pv) + "</td><td>" + (tg > 0 ? meta[k].fmt(tg) : "—") + "</td>" +
         '<td class="pct" style="color:' + pc + '">' + (p < 0 ? "—" : p.toFixed(1) + "%") + "</td>";
     });
     sum.item19980 += v.item19980 || 0;
     var prevItem = prevMap && prevMap[g] ? prevMap[g].item19980 : null;
-    html += "<td>" + (v.item19980 || 0) + momHtml(v.item19980 || 0, prevItem) + "</td>";
+    html += "<td>" + (v.item19980 || 0) + comparisonHtml(v.item19980 || 0, prevItem) + "</td>";
     if (showShare) html += "<td>" + (grandGmv > 0 ? ((v.gmv / grandGmv) * 100).toFixed(1) : "0") + "%</td>";
     html += "</tr>";
   });
@@ -477,10 +478,10 @@ function regionProgressTable(elId, regionOrder, tgtMap, map, showShare, totalRow
     var p = tg > 0 ? val / tg * 100 : -1;
     var pc = p < 0 ? "#b6c5bc" : progressColor(p);
     var prevHallVal = prevHallTotalRow ? prevHallTotalRow[k] : null;
-    html += "<td>" + meta[k].fmt(val) + momHtml(val, prevHallVal) + "</td><td>" + (tg > 0 ? meta[k].fmt(tg) : "—") + "</td>" +
+    html += "<td>" + meta[k].fmt(val) + comparisonHtml(val, prevHallVal) + "</td><td>" + (tg > 0 ? meta[k].fmt(tg) : "—") + "</td>" +
       '<td class="pct" style="color:' + pc + '">' + (p < 0 ? "—" : p.toFixed(1) + "%") + "</td>";
   });
-  html += "<td>" + (hallTotal.item19980 || 0) + momHtml(hallTotal.item19980 || 0, prevHallTotalRow ? prevHallTotalRow.item19980 : null) + "</td>";
+  html += "<td>" + (hallTotal.item19980 || 0) + comparisonHtml(hallTotal.item19980 || 0, prevHallTotalRow ? prevHallTotalRow.item19980 : null) + "</td>";
   if (showShare) html += "<td>100%</td>";
   html += "</tr>";
   // 总平台口径（含直营等非会客厅渠道）
@@ -490,10 +491,10 @@ function regionProgressTable(elId, regionOrder, tgtMap, map, showShare, totalRow
       var val = totalRow[k] || 0, tg = tgtSum[k];
       var p = tg > 0 ? val / tg * 100 : -1;
       var pc = p < 0 ? "#b6c5bc" : progressColor(p);
-      html += "<td>" + meta[k].fmt(val) + momHtml(val, prevTotalRow ? prevTotalRow[k] : null) + "</td><td>—</td>" +
+      html += "<td>" + meta[k].fmt(val) + comparisonHtml(val, prevTotalRow ? prevTotalRow[k] : null) + "</td><td>—</td>" +
         '<td class="pct" style="color:' + pc + '">' + (p < 0 ? "—" : p.toFixed(1) + "%") + "</td>";
     });
-    html += "<td>" + (totalRow.item19980 || 0) + momHtml(totalRow.item19980 || 0, prevTotalRow ? prevTotalRow.item19980 : null) + "</td>";
+    html += "<td>" + (totalRow.item19980 || 0) + comparisonHtml(totalRow.item19980 || 0, prevTotalRow ? prevTotalRow.item19980 : null) + "</td>";
     if (showShare) html += "<td>—</td>";
     html += "</tr>";
   }
@@ -700,7 +701,7 @@ function renderMonthView(wb, label) {
   var renderId = ++MONTH_RENDER_ID;
   window.__monthComparisonContext = {renderId:renderId, hallTotals:accHallTotals, platform:accPlatformTotals, targets:tgtTotals, has19980:has19980, order:order, rt:rt, map:accMap, totalRow:accOrgs.__total, hallRow:accOrgs.__subtotal};
   renderMonthPlatformCards(accPlatformTotals, accHallTotals, null);
-  regionProgressTable("regionMonthTable", order, rt, accMap, true, accOrgs.__total, accOrgs.__subtotal, null, null, null);
+  regionProgressTable("regionMonthTable", order, rt, accMap, true, accOrgs.__total, accOrgs.__subtotal, null, null, null, true);
   orgTable("topTable", accOrgs);
   if (document.getElementById("viewMonth").style.display !== "none") drawMonthCharts();
 }
