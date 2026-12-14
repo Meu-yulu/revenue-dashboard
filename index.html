@@ -299,13 +299,13 @@ function parseDetail(wb, sheetName) {
 function parseDetailRaw(wb, sheetName) {
   var rows = sheetRows(wb.Sheets[sheetName]);
   if (rows.length < 2) return null;
-  var hIdx = findHeaderRow(rows, ["组织", "总GMV"]);
+  var hIdx = findHeaderRow(rows, ["组织", "GMV"]);
   var headers = rows[hIdx];
   var ci = {
     region:    colIndex(headers, ["大区", "区域"]),
     org:       colIndex(headers, ["组织", "会客厅"]),
     attachment: colIndex(headers, ["挂靠情况", "挂靠"]),
-    gmv:       colIndex(headers, ["总GMV"]),
+    gmv:       colIndex(headers, ["总GMV", "GMV"]),
     preferred: colIndex(headers, ["优选品GMV"]),
     share: colIndex(headers, ["新增分享官", "新增分享"]),
     activated: colIndex(headers, ["新增激活"]),
